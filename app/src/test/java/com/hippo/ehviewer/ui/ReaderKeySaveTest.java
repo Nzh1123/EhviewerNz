@@ -198,4 +198,18 @@ public class ReaderKeySaveTest {
             return prepareSaveDestination(dir, name + ".png");
         }
     }
+
+    @Test public void continuousSaveUsesTouchedPageAndRejectsStaleAnchor() throws Exception {
+        ReflectionHelpers.setField(activity, "mLayoutMode", GalleryView.LAYOUT_TOP_TO_BOTTOM);
+        activity.onReaderPageAction(ReaderKeyMap.SAVE, 3, 2);
+        shadowOf(Looper.getMainLooper()).idle();
+        ExecutorService worker = ReflectionHelpers.getField(activity, "mImageFileExecutor");
+        worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(3, provider.savedPage);
+        activity.onReaderPageAction(ReaderKeyMap.SAVE, 4, 1);
+        shadowOf(Looper.getMainLooper()).idle();
+        worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        assertEquals(1, provider.calls);
+    }
 }

@@ -655,6 +655,17 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         int index = mLayoutManager.getInternalCurrentIndex();
         int action = resolveSequentialSaveAction(mapping.resolvedAction(region, gesture, direction,
                 mAnimatedPageControlAreasEnabled), index);
+        // In continuous reading the first visible page may only occupy a few pixels.
+        // Keep it as the gesture anchor, but target the image under the finger.
+        if (direction == LAYOUT_TOP_TO_BOTTOM && gesture == ReaderKeyMap.LONG_PRESS
+                && (action == ReaderKeyMap.PAGE_MENU || action == ReaderKeyMap.SAVE
+                || action == ReaderKeyMap.SAVE_NEXT)) {
+            int touched = mLayoutManager.getIndexUnder(x, y);
+            if (touched != GalleryPageView.INVALID_INDEX && mListener != null) {
+                mListener.onReaderPageAction(action, touched, index);
+            }
+            return;
+        }
         switch (action) {
             case ReaderKeyMap.NONE -> { }
             case ReaderKeyMap.LEFT -> mLayoutManager.onPageLeft();
@@ -1406,6 +1417,11 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
 
     public interface Listener {
         default void onReaderKeyAction(int action, int index) { }
+
+        default void onReaderPageAction(int action, int page, int anchor) {
+            if (action == ReaderKeyMap.PAGE_MENU) onLongPressPage(page);
+            else onReaderKeyAction(action, page);
+        }
 
         /** Current playback setting, queried when choosing tap recognition and dispatching keys. */
         default boolean isSequentialPlaybackEnabled() { return false; }

@@ -2332,10 +2332,15 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     @Override
     public void onReaderKeyAction(int action, int index) {
+        onReaderPageAction(action, index, index);
+    }
+
+    @Override
+    public void onReaderPageAction(int action, int index, int anchor) {
         int generation = mAnimatedWebpLifecycleGeneration;
         SimpleHandler.getInstance().post(() -> {
             if (!mAnimatedWebpLifecycleResumed || generation != mAnimatedWebpLifecycleGeneration
-                    || isFinishing() || isDestroyed() || index != mCurrentIndex
+                    || isFinishing() || isDestroyed() || anchor != mCurrentIndex
                     || index < 0 || index >= mSize) return;
             switch (action) {
                 case ReaderKeyMap.SWITCH_PROFILE -> cycleReaderKeyProfile();
@@ -2596,6 +2601,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (provider == null || mImageFileOperationPending || mImageFileExecutor.isShutdown()) return;
         // boolean shouldTurn = turnPageAfterSave && (explicitTurn || Settings.getLongPressSaveTurnPage());
         boolean shouldTurn = turnPageAfterSave && explicitTurn;
+        int anchor = mCurrentIndex;
         UniFile original = provider.getDisplayedOriginalFile(page);
         mImageFileOperationPending = true;
         mImageFileExecutor.execute(() -> {
@@ -2636,7 +2642,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                 }
                 // Do not turn an unrelated page if the reader moved or left during the copy.
                 if (shouldTurn && mAnimatedWebpLifecycleResumed
-                        && mCurrentIndex == page && mGalleryView != null) {
+                        && mCurrentIndex == anchor && mGalleryView != null) {
                     if (explicitTurn) {
                         if (page + 1 < mSize) mGalleryView.setCurrentPage(page + 1);
                     } else if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) mGalleryView.pageLeft();

@@ -606,4 +606,34 @@ public class ReaderKeyGestureTest {
         recognizer.onTouchEvent(down); recognizer.onTouchEvent(up);
         down.recycle(); up.recycle();
     }
+
+    @Test public void continuousLongPressTargetsTouchedPageAcrossAllColumns() {
+        List<List<Object>> calls = new ArrayList<>();
+        ReflectionHelpers.setField(view, "mListener", Proxy.newProxyInstance(
+                GalleryView.Listener.class.getClassLoader(), new Class[]{GalleryView.Listener.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("onReaderPageAction")) calls.add(Arrays.asList(args));
+                    return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
+                }));
+        attachLayout();
+        GalleryView.LayoutManager layout = setDirection(GalleryView.LAYOUT_TOP_TO_BOTTOM);
+        List<GalleryPageView> pages = ReflectionHelpers.getField(layout, "mPages");
+        for (int i = 0; i < 2; i++) {
+            GalleryPageView page = view.obtainPage();
+            page.setIndex(i);
+            page.bounds().set(0, i * 1000 - 800, 1000, i * 1000 + 190);
+            pages.add(page);
+        }
+        for (int action : new int[]{ReaderKeyMap.LEGACY, ReaderKeyMap.PAGE_MENU,
+                ReaderKeyMap.SAVE, ReaderKeyMap.SAVE_NEXT}) {
+            Arrays.fill(normal, action);
+            view.setReaderKeyMap(new ReaderKeyMap(normal));
+            calls.clear();
+            gesture(ReaderKeyMap.LONG_PRESS, 100, 195); // Gap between pages.
+            assertTrue(calls.isEmpty());
+            for (float x : new float[]{100, 500, 900}) gesture(ReaderKeyMap.LONG_PRESS, x, 650);
+            int expected = action == ReaderKeyMap.LEGACY ? ReaderKeyMap.PAGE_MENU : action;
+            assertEquals(java.util.Collections.nCopies(3, List.of(expected, 1, 0)), calls);
+        }
+    }
 }
