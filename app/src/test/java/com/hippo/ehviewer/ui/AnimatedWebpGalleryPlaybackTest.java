@@ -68,8 +68,6 @@ public class AnimatedWebpGalleryPlaybackTest {
         for (ImageTexture texture : textures) texture.recycle();
         ((ExecutorService) ReflectionHelpers.getField(activity, "mImageFileExecutor"))
                 .shutdownNow();
-        ((ExecutorService) ReflectionHelpers.getField(activity, "transferService"))
-                .shutdownNow();
         Settings.putAnimatedWebpAutoAdvance(false);
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre", null);
     }
@@ -739,5 +737,98 @@ public class AnimatedWebpGalleryPlaybackTest {
             return ReflectionHelpers.callInstanceMethod(activity, "canStartAnimatedWebpScrub",
                     ClassParameter.from(MotionEvent.class, event));
         } finally { event.recycle(); }
+    }
+
+    private GalleryView timedGallery(ImageTexture texture) {
+        GalleryView view = autoAdvanceGallery(texture);
+        ReflectionHelpers.setField(activity, "mSize", 3);
+        ReflectionHelpers.setField(activity, "mLayoutMode", GalleryView.LAYOUT_RIGHT_TO_LEFT);
+        java.util.concurrent.atomic.AtomicInteger current = ReflectionHelpers.getField(view, "mCurrentIndex");
+        current.set(0);
+        Settings.putStartTransferTime(2000);
+        ReflectionHelpers.callInstanceMethod(activity, "setAutoRead", ClassParameter.from(boolean.class, true));
+        return view;
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void cycleRestartsFullIntervalOnlyAfterNewPageArrives() {
+        ImageTexture texture = texture();
+        GalleryView view = timedGallery(texture);
+        List<Object[]> args = ReflectionHelpers.getField(view, "mArgsList");
+        var main = Shadows.shadowOf(Looper.getMainLooper());
+        main.idleFor(Duration.ofMillis(1900));
+        activity.onPlaybackCycleCompleted(texture, texture.getPlaybackGeneration());
+        main.idle();
+        assertEquals(1, args.size());
+        assertEquals(1, args.get(0)[0]);
+        main.idleFor(Duration.ofMillis(250));
+        assertEquals(1, args.size());
+        java.util.concurrent.atomic.AtomicInteger current = ReflectionHelpers.getField(view, "mCurrentIndex");
+        current.set(1);
+        activity.onUpdateCurrentIndex(1);
+        main.idleFor(Duration.ofMillis(1999));
+        assertEquals(1, args.size());
+        main.idleFor(Duration.ofMillis(1));
+        assertEquals(2, args.size());
+        assertEquals(2, args.get(1)[0]);
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void timerWinsAgainstLateCycleAndPausesForDialog() {
+        ImageTexture texture = texture();
+        GalleryView view = timedGallery(texture);
+        List<Integer> methods = ReflectionHelpers.getField(view, "mMethodList");
+        var main = Shadows.shadowOf(Looper.getMainLooper());
+        main.idleFor(Duration.ofMillis(1500));
+        activity.onWindowFocusChanged(false);
+        activity.onPlaybackCycleCompleted(texture, texture.getPlaybackGeneration());
+        main.idleFor(Duration.ofSeconds(3));
+        assertTrue(methods.isEmpty());
+        Settings.putStartTransferTime(1000);
+        activity.onWindowFocusChanged(true);
+        main.idleFor(Duration.ofMillis(999));
+        assertTrue(methods.isEmpty());
+        main.idleFor(Duration.ofMillis(1));
+        activity.onPlaybackCycleCompleted(texture, texture.getPlaybackGeneration());
+        main.idle();
+        assertEquals(1, methods.size());
+        assertTrue((boolean) ReflectionHelpers.getField(activity, "autoTransferring"));
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void continuousTimerRepeatsWithinTallImageAndStopsAtEnd() {
+        GalleryView view = timedGallery(texture());
+        ReflectionHelpers.setField(activity, "mLayoutMode", GalleryView.LAYOUT_TOP_TO_BOTTOM);
+        List<Integer> methods = ReflectionHelpers.getField(view, "mMethodList");
+        var main = Shadows.shadowOf(Looper.getMainLooper());
+        main.idleFor(Duration.ofMillis(1999));
+        assertTrue(methods.isEmpty());
+        main.idleFor(Duration.ofMillis(2001));
+        int down = ReflectionHelpers.getStaticField(GalleryView.class, "METHOD_PAGE_RIGHT");
+        assertEquals(List.of(down, down), methods);
+        activity.onAutoTransferDone();
+        main.idleFor(Duration.ofSeconds(3));
+        assertEquals(2, methods.size());
+        assertFalse((boolean) ReflectionHelpers.getField(activity, "autoTransferring"));
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void manualPageChangeRestartsTimerAndLastPageStopsIt() {
+        GalleryView view = timedGallery(texture());
+        java.util.concurrent.atomic.AtomicInteger current = ReflectionHelpers.getField(view, "mCurrentIndex");
+        List<Object[]> args = ReflectionHelpers.getField(view, "mArgsList");
+        var main = Shadows.shadowOf(Looper.getMainLooper());
+        main.idleFor(Duration.ofMillis(1900));
+        current.set(1);
+        activity.onUpdateCurrentIndex(1);
+        main.idleFor(Duration.ofMillis(1999));
+        assertTrue(args.isEmpty());
+        main.idleFor(Duration.ofMillis(1));
+        assertEquals(2, args.get(0)[0]);
+        current.set(2);
+        activity.onUpdateCurrentIndex(2);
+        main.idleFor(Duration.ofSeconds(3));
+        assertEquals(1, args.size());
+        assertFalse((boolean) ReflectionHelpers.getField(activity, "autoTransferring"));
     }
 }

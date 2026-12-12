@@ -58,7 +58,6 @@ public class ReaderOrientationGestureTest {
     @After public void cleanup() {
         ((Handler) ReflectionHelpers.getField(activity, "mAnimatedWebpHandler")).removeCallbacksAndMessages(null);
         ((ExecutorService) ReflectionHelpers.getField(activity, "mImageFileExecutor")).shutdownNow();
-        ((ExecutorService) ReflectionHelpers.getField(activity, "transferService")).shutdownNow();
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre", null);
     }
 

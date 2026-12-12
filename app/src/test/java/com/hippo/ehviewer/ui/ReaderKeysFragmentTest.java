@@ -718,7 +718,6 @@ public class ReaderKeysFragmentTest {
             assertEquals(profiles.selected, ReaderKeyProfiles.load().selected);
         } finally {
             ((java.util.concurrent.ExecutorService) ReflectionHelpers.getField(gallery, "mImageFileExecutor")).shutdownNow();
-            ((java.util.concurrent.ExecutorService) ReflectionHelpers.getField(gallery, "transferService")).shutdownNow();
             ((android.os.Handler) ReflectionHelpers.getField(gallery, "mAnimatedWebpHandler")).removeCallbacksAndMessages(null);
         }
     }
@@ -853,7 +852,6 @@ public class ReaderKeysFragmentTest {
             keyboard.recycle();
         } finally {
             ((java.util.concurrent.ExecutorService) ReflectionHelpers.getField(gallery, "mImageFileExecutor")).shutdownNow();
-            ((java.util.concurrent.ExecutorService) ReflectionHelpers.getField(gallery, "transferService")).shutdownNow();
             ((android.os.Handler) ReflectionHelpers.getField(gallery, "mAnimatedWebpHandler")).removeCallbacksAndMessages(null);
         }
     }

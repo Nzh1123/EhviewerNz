@@ -72,7 +72,6 @@ public class ReaderKeySaveTest {
     @After public void cleanup() {
         UniFile.removeUriHandler(uriHandler);
         ((ExecutorService) ReflectionHelpers.getField(activity, "mImageFileExecutor")).shutdownNow();
-        ((ExecutorService) ReflectionHelpers.getField(activity, "transferService")).shutdownNow();
         ((android.os.Handler) ReflectionHelpers.getField(activity, "mAnimatedWebpHandler")).removeCallbacksAndMessages(null);
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre", null);
         ReflectionHelpers.setStaticField(Settings.class, "sContext", originalContext);

@@ -150,10 +150,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.concurrent.Executors;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.Locale;
 import java.util.Map;
@@ -412,7 +410,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     private final ConcurrentPool<NotifyTask> mNotifyTaskPool = new ConcurrentPool<>(3);
 
-    private ScheduledExecutorService transferService = Executors.newSingleThreadScheduledExecutor();
+    private boolean mAutoAdvancePending;
+    private boolean mReaderWindowObscured;
+    private final Runnable mAutoReadTick = this::onAutoReadTick;
     private final Handler transHandle = new Handler(Looper.getMainLooper());
     private final Handler mAnimatedWebpHandler = new Handler(Looper.getMainLooper());
     private final Object mAnimatedWebpUiUpdateLock = new Object();
@@ -1142,13 +1142,15 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (mGlFallbackShown || isFinishing() || isDestroyed()) return;
         mGlFallbackShown = true;
         if (mOrientationEventListener != null) mOrientationEventListener.disable();
-        if (autoTransferring) autoRead(mAutoTransferButton);
+        setAutoRead(false);
         mAnimatedWebpLifecycleResumed = false;
+        transHandle.removeCallbacks(mAutoReadTick);
         mAnimatedWebpLifecycleGeneration++;
         restoreAnimatedWebpLongPressPlayback();
         clearAnimatedWebpCallbacks();
         SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
         closeReaderControllers(true);
+        transHandle.removeCallbacksAndMessages(null);
         releaseGalleryRendering();
         if (mSystemUiHelper != null) {
             mSystemUiHelper.show();
@@ -1207,6 +1209,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         closeReaderControllers(isFinishing() || mPendingReaderModeSwitch != null);
         mImageFileExecutor.shutdownNow();
         mAnimatedWebpLifecycleResumed = false;
+        transHandle.removeCallbacks(mAutoReadTick);
         mAnimatedWebpLifecycleGeneration++;
         persistLocalGalleryHistoryNow();
         persistImportedGalleryProgressNow();
@@ -1220,10 +1223,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         synchronized (this) {
             mAnimatedPagePlayback.clear();
         }
-        if (!transferService.isShutdown()) {
-            transferService.shutdown();
-            transferService = null;
-        }
+        transHandle.removeCallbacksAndMessages(null);
         releaseGalleryRendering();
 
         mMaskView = null;
@@ -1261,10 +1261,6 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mAnimatedWebpStallWarning = null;
         mAnimatedWebpStallWarningTexture = null;
 
-        if (transferService != null && !transferService.isShutdown()) {
-            transferService.shutdown();
-            transferService = null;
-        }
 
         super.onDestroy();
         SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
@@ -1301,6 +1297,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
         mDeviceOrientation = OrientationEventListener.ORIENTATION_UNKNOWN;
         mAnimatedWebpLifecycleResumed = false;
+        transHandle.removeCallbacks(mAutoReadTick);
         mAnimatedWebpLifecycleGeneration++;
         persistLocalGalleryHistoryNow();
         persistImportedGalleryProgressNow();
@@ -1335,6 +1332,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
         mAnimatedWebpLifecycleGeneration++;
         mAnimatedWebpLifecycleResumed = true;
+        restartAutoReadTimer();
         updateAllAnimatedPagePlayback();
         updateAnimatedWebpUi();
         updateQuickSettingsButtons();
@@ -1353,6 +1351,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        mReaderWindowObscured = !hasFocus;
+        restartAutoReadTimer();
 
         SimpleHandler.getInstance().postDelayed(() -> {
             if (hasFocus && mSystemUiHelper != null) {
@@ -1451,36 +1451,51 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 //    }
 
     private void autoRead(View view) {
-        autoTransferring = !autoTransferring;
-        if (mAutoTransferButton == null) {
-            return;
-        }
+        setAutoRead(!autoTransferring);
+    }
 
-        if (!autoTransferring) {
-            mAutoTransferButton.setImageResource(R.drawable.v_play_x24);
-            transferService.shutdown();
+    private void setAutoRead(boolean enabled) {
+        autoTransferring = enabled;
+        if (mAutoTransferButton != null) {
+            mAutoTransferButton.setImageResource(enabled ? R.drawable.v_pause_x24 : R.drawable.v_play_x24);
+        }
+        restartAutoReadTimer();
+    }
+
+    private boolean canAutoAdvance() {
+        return mAnimatedWebpLifecycleResumed && !mReaderWindowObscured && !mPageSeeking
+                && !mAutoAdvancePending && mGalleryView != null && !isFinishing() && !isDestroyed();
+    }
+
+    private void restartAutoReadTimer() {
+        transHandle.removeCallbacks(mAutoReadTick);
+        if (autoTransferring && canAutoAdvance()) {
+            transHandle.postDelayed(mAutoReadTick, Settings.getStartTransferTime());
+        }
+    }
+
+    private void onAutoReadTick() {
+        if (!autoTransferring || !canAutoAdvance()) return;
+        if (mAnimatedWebpSeeking || mGalleryView.isPageSwipeInProgress()
+                || mCurrentIndex < 0 || mCurrentIndex != mGalleryView.getCurrentIndex()) {
+            restartAutoReadTimer();
+        } else if (mLayoutMode == GalleryView.LAYOUT_TOP_TO_BOTTOM) {
+            // A screenful of scrolling need not change the first visible page.
+            mGalleryView.pageRight();
+            restartAutoReadTimer();
+        } else if (mCurrentIndex + 1 >= mSize) {
+            setAutoRead(false);
         } else {
-            mAutoTransferButton.setImageResource(R.drawable.v_pause_x24);
-            if (transferService.isShutdown()) {
-                transferService = Executors.newSingleThreadScheduledExecutor();
-            }
-            long initialDelay = Settings.getStartTransferTime();
-            long waitTime = initialDelay * 2L;
-            try {
-                transferService.scheduleWithFixedDelay(() -> transHandle.post(() -> {
-                    if (mGalleryView == null || mPageSeeking || !autoTransferring) {
-                        return;
-                    }
-                    if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                        mGalleryView.pageLeft();
-                    } else {
-                        mGalleryView.pageRight();
-                    }
-                }), initialDelay, waitTime, TimeUnit.MILLISECONDS);
-            } catch (IllegalArgumentException ignore) {
-
-            }
+            advanceReaderPage();
         }
+    }
+
+    // Both the timer and animation completion run here on the main thread.
+    // Wait for the render thread's page change before starting the new interval.
+    private void advanceReaderPage() {
+        mAutoAdvancePending = true;
+        transHandle.removeCallbacks(mAutoReadTick);
+        mGalleryView.setCurrentPage(mCurrentIndex + 1);
     }
 
     public boolean onGenericMotion(View view, MotionEvent motionEvent) {
@@ -2163,7 +2178,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     public void onStartTrackingTouch(SeekBar seekBar) {
         SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
         mPageSeeking = true;
-        if (autoTransferring) autoRead(mAutoTransferButton);
+        restartAutoReadTimer();
         if (Settings.getReaderPagePreview() && mPagePreview != null) mPagePreview.show(seekBar.getProgress(), mSize,
                 mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT);
         updateAnimatedWebpUi();
@@ -2182,6 +2197,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
         SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
         mPageSeeking = false;
+        restartAutoReadTimer();
         if (mPagePreview != null) mPagePreview.hide();
         if (commit && progress != mCurrentIndex && null != mGalleryView) {
             mGalleryView.setCurrentPage(progress);
@@ -2190,7 +2206,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     }
 
     private void cancelPagePreview() {
-        mPageSeeking = false;
+        if (mPageSeeking) {
+            mPageSeeking = false;
+            restartAutoReadTimer();
+        }
         if (mPagePreview != null) mPagePreview.hide();
         updateSlider();
         updateAnimatedWebpUi();
@@ -2401,9 +2420,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     @Override
     public void onAutoTransferDone() {
-        if (autoTransferring) {
-            autoRead(mAutoTransferButton);
-        }
+        transHandle.post(() -> {
+            if (autoTransferring) setAutoRead(false);
+        });
     }
 
 //    @Override
@@ -3536,6 +3555,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             Settings.putPageScaling(scaleMode);
             Settings.putStartPosition(startPosition);
             Settings.putStartTransferTime(transferTime);
+            restartAutoReadTimer();
             // Settings.putDirectSave(directSave);
             // Settings.putLongPressSaveTurnPage(longPressSaveTurnPage);
             // Settings.putQuickPageTurn(quickPageTurn);
@@ -4013,10 +4033,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     !playing || !texture.isPlaybackPlaying() ||
                     playbackGeneration != texture.getPlaybackGeneration()) return;
             if (Settings.getAnimatedWebpAutoAdvance() && mGalleryView != null &&
-                    !mPageSeeking &&
+                    canAutoAdvance() &&
                     !swipeInProgress && !mGalleryView.isPageSwipeInProgress() &&
                     mCurrentIndex >= 0 && mCurrentIndex + 1 < mSize) {
-                mGalleryView.setCurrentPage(mCurrentIndex + 1);
+                advanceReaderPage();
             }
         });
     }
@@ -4348,6 +4368,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     break;
                 case KEY_CURRENT_INDEX:
                     GalleryActivity.this.mCurrentIndex = mValue;
+                    mAutoAdvancePending = false;
+                    restartAutoReadTimer();
                     if (mTranslationController != null) mTranslationController.onPageChanged(mValue);
                     if (mSuperResolutionController != null) mSuperResolutionController.onPageChanged(mValue);
                     if (mExistingResults != null) mExistingResults.onPageChanged(mValue);

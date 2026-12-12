@@ -88,8 +88,6 @@ public class AnimatedWebpSeekBarGestureTest {
         texture.recycle();
         ((ExecutorService) ReflectionHelpers.getField(activity, "mImageFileExecutor"))
                 .shutdownNow();
-        ((ExecutorService) ReflectionHelpers.getField(activity, "transferService"))
-                .shutdownNow();
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre", null);
     }
 
