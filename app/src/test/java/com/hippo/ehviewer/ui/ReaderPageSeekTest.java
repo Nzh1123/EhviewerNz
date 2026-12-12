@@ -303,6 +303,54 @@ public class ReaderPageSeekTest {
         assertEquals(24, args.get(methods().indexOf(jumpMethod()))[0]);
     }
 
+    @Test public void goToPageInputAcceptsOnlyPagesInsideTheGallery() {
+        assertEquals(0, GalleryActivity.parseGoToPage("1", 1000));
+        assertEquals(999, GalleryActivity.parseGoToPage(" 1000 ", 1000));
+        assertEquals(-1, GalleryActivity.parseGoToPage("0", 1000));
+        assertEquals(-1, GalleryActivity.parseGoToPage("1001", 1000));
+        assertEquals(-1, GalleryActivity.parseGoToPage("", 1000));
+        assertEquals(-1, GalleryActivity.parseGoToPage("-5", 1000));
+        assertEquals(-1, GalleryActivity.parseGoToPage("99999999999", 1000));
+        assertEquals(-1, GalleryActivity.parseGoToPage("3", 0));
+    }
+
+    @Test public void goToPageDialogRejectsInvalidInputAndJumpsToTheEnteredPage() {
+        activity.setTheme(com.hippo.ehviewer.R.style.AppTheme);
+        dragTo(50);
+        ReflectionHelpers.callInstanceMethod(activity, "showGoToPageDialog");
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertFalse((Boolean) ReflectionHelpers.getField(activity, "mPageSeeking"));
+        androidx.appcompat.app.AlertDialog dialog =
+                (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(dialog.isShowing());
+        android.widget.EditText input = findEditText(dialog.getWindow().getDecorView());
+        assertEquals("11", input.getText().toString());
+        input.setText("1001");
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(dialog.isShowing()); assertNotNull(input.getError());
+        assertFalse(methods().contains(jumpMethod()));
+        input.setText("321");
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(dialog.isShowing());
+        assertEquals(1, methods().stream().filter(m -> m == jumpMethod()).count());
+        List<Object[]> args = ReflectionHelpers.getField(gallery, "mArgsList");
+        assertEquals(320, args.get(methods().indexOf(jumpMethod()))[0]);
+    }
+
+    private static android.widget.EditText findEditText(View view) {
+        if (view instanceof android.widget.EditText) return (android.widget.EditText) view;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                android.widget.EditText found = findEditText(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     @Test public void accessibilityProgressOpensBrowsingWithoutJumping() {
         seek.setProgress(30); activity.onProgressChanged(seek, 30, true);
         assertTrue((Boolean) ReflectionHelpers.getField(activity, "mPageSeeking"));

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_go_to_page">Aller à la page</string>
+    <string name="reader_go_to_page_hint">1–%1$d</string>
+    <string name="reader_go_to_page_invalid">Saisissez une page entre 1 et %1$d</string>
+    <string name="reader_go_to_page_action">Aller à la page</string>
+</resources>

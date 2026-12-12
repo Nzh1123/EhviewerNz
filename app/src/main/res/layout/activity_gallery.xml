@@ -194,9 +194,11 @@
             <TextView
                 android:id="@+id/left"
                 android:layout_width="32dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_gravity="center_vertical"
-                android:gravity="center_horizontal" />
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/reader_go_to_page_action"
+                android:gravity="center" />
 
             <FrameLayout
                 android:layout_width="0dp"
@@ -214,9 +216,11 @@
             <TextView
                 android:id="@+id/right"
                 android:layout_width="32dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_gravity="center_vertical"
-                android:gravity="center_horizontal" />
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/reader_go_to_page_action"
+                android:gravity="center" />
 
             <ImageButton
                 android:id="@+id/auto_transfer"

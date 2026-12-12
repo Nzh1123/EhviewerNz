@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_go_to_page">ไปที่หน้า</string>
+    <string name="reader_go_to_page_hint">1–%1$d</string>
+    <string name="reader_go_to_page_invalid">ป้อนหน้าระหว่าง 1 ถึง %1$d</string>
+    <string name="reader_go_to_page_action">ไปที่หน้า</string>
+</resources>

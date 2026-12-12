@@ -45,6 +45,7 @@ import android.os.Looper;
 import android.os.StrictMode;
 import android.os.SystemClock;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
@@ -62,6 +63,7 @@ import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.webkit.MimeTypeMap;
 import android.widget.ArrayAdapter;
 import android.widget.CompoundButton;
@@ -972,6 +974,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mRightText = (TextView) ViewUtils.$$(mSeekBarPanel, R.id.right);
         mSeekBar = (ReversibleSeekBar) ViewUtils.$$(mSeekBarPanel, R.id.seek_bar);
         mSeekBar.setOnSeekBarChangeListener(this);
+        mLeftText.setOnClickListener(view -> showGoToPageDialog());
+        mRightText.setOnClickListener(view -> showGoToPageDialog());
         applyPagePreviewSetting();
         mPageSliderDefaultProgressTint = mSeekBar.getProgressTintList();
         mPageSliderDefaultProgressBackgroundTint =
@@ -2203,6 +2207,71 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mGalleryView.setCurrentPage(progress);
         } else updateSlider();
         updateAnimatedWebpUi();
+    }
+
+    private void showGoToPageDialog() {
+        if (mGalleryView == null || mSize <= 0 || isFinishing() || isDestroyed()) return;
+        if (mPageSeeking) cancelPagePreview();
+        SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
+
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        input.setSingleLine(true);
+        input.setHint(getString(R.string.reader_go_to_page_hint, mSize));
+        input.setText(Integer.toString(Math.max(0, mCurrentIndex) + 1));
+        input.setSelectAllOnFocus(true);
+        FrameLayout container = new FrameLayout(this);
+        int padding = getResources().getDimensionPixelSize(R.dimen.keyline_margin);
+        container.setPadding(padding * 3 / 2, padding / 2, padding * 3 / 2, 0);
+        container.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.reader_go_to_page)
+                .setView(container)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        Runnable submit = () -> {
+            int page = parseGoToPage(input.getText(), mSize);
+            if (page < 0) {
+                input.setError(getString(R.string.reader_go_to_page_invalid, mSize));
+                input.selectAll();
+                return;
+            }
+            dialog.dismiss();
+            if (mGalleryView != null && page != mCurrentIndex) mGalleryView.setCurrentPage(page);
+        };
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> submit.run());
+            input.requestFocus();
+        });
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER;
+            if (actionId != EditorInfo.IME_ACTION_GO && !enter) return false;
+            if (event == null || event.getAction() == KeyEvent.ACTION_UP) submit.run();
+            return true;
+        });
+        dialog.setOnDismissListener(d ->
+                SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY));
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        dialog.show();
+    }
+
+    /** Returns the zero-based page for a one-based input, or -1 when it is outside the gallery. */
+    static int parseGoToPage(CharSequence text, int size) {
+        if (text == null || size <= 0) return -1;
+        String value = text.toString().trim();
+        if (value.isEmpty() || value.length() > 9) return -1;
+        for (int i = 0; i < value.length(); i++) {
+            if (value.charAt(i) < '0' || value.charAt(i) > '9') return -1;
+        }
+        int page = Integer.parseInt(value);
+        return page >= 1 && page <= size ? page - 1 : -1;
     }
 
     private void cancelPagePreview() {
