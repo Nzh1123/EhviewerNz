@@ -77,6 +77,11 @@ int get_delay(void* image, int format);
 int get_frame_count(void* image, int format);
 bool is_opaque(void* image, int format);
 void get_image_data(void* image, int format, void** pixel, int* width, int* height);
+// Pixels changed since the last upload, packed for glTexSubImage2D at (x, y), or NULL when
+// nothing changed; init requests the whole image. Call between lock_image_data() and
+// unlock_image_data(), and keep the lock until the upload has completed.
+void* get_upload_data(void* image, int format, bool init,
+                      int* x, int* y, int* width, int* height);
 void lock_image_data(void* image, int format);
 void unlock_image_data(void* image, int format);
 bool is_gray(void* image, int format, int error);

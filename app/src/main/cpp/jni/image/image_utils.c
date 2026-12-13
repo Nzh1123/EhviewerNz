@@ -191,6 +191,161 @@ void copy_pixels(const void* src, int src_w, int src_h, int src_x, int src_y,
   }
 }
 
+#define IMAGE_DIRTY_FULL_UPLOAD_PERCENT 60u
+
+bool image_rect_is_empty(const ImageRect* rect)
+{
+  return rect->right <= rect->left || rect->bottom <= rect->top;
+}
+
+void image_rect_clear(ImageRect* rect)
+{
+  rect->left = 0;
+  rect->top = 0;
+  rect->right = 0;
+  rect->bottom = 0;
+}
+
+void image_rect_set_full(ImageRect* rect, unsigned int width, unsigned int height)
+{
+  rect->left = 0;
+  rect->top = 0;
+  rect->right = width;
+  rect->bottom = height;
+}
+
+void image_rect_add_rect(ImageRect* rect, const ImageRect* other)
+{
+  if (image_rect_is_empty(other)) return;
+  if (image_rect_is_empty(rect)) {
+    *rect = *other;
+    return;
+  }
+  if (other->left < rect->left) rect->left = other->left;
+  if (other->top < rect->top) rect->top = other->top;
+  if (other->right > rect->right) rect->right = other->right;
+  if (other->bottom > rect->bottom) rect->bottom = other->bottom;
+}
+
+void image_rect_add(ImageRect* rect, unsigned int left, unsigned int top,
+                    unsigned int width, unsigned int height,
+                    unsigned int canvas_width, unsigned int canvas_height)
+{
+  if (width == 0 || height == 0 || left >= canvas_width || top >= canvas_height) return;
+  ImageRect other = {left, top, left + width, top + height};
+  if (other.right < left || other.right > canvas_width) other.right = canvas_width;
+  if (other.bottom < top || other.bottom > canvas_height) other.bottom = canvas_height;
+  image_rect_add_rect(rect, &other);
+}
+
+void image_copy_rect(unsigned char* dst, const unsigned char* src,
+                     unsigned int canvas_width, const ImageRect* rect)
+{
+  if (image_rect_is_empty(rect)) return;
+  const size_t stride = (size_t) canvas_width * 4u;
+  const size_t offset = (size_t) rect->top * stride + (size_t) rect->left * 4u;
+  const size_t row = (size_t) (rect->right - rect->left) * 4u;
+  if (rect->left == 0 && rect->right == canvas_width) {
+    memcpy(dst + offset, src + offset, row * (rect->bottom - rect->top));
+    return;
+  }
+  dst += offset;
+  src += offset;
+  for (unsigned int y = rect->top; y < rect->bottom; ++y) {
+    memcpy(dst, src, row);
+    dst += stride;
+    src += stride;
+  }
+}
+
+void image_fill_rect(unsigned char* canvas, unsigned int canvas_width,
+                     const ImageRect* rect, const unsigned char rgba[4])
+{
+  if (image_rect_is_empty(rect)) return;
+  const size_t stride = (size_t) canvas_width * 4u;
+  const size_t row = (size_t) (rect->right - rect->left) * 4u;
+  unsigned char* first = canvas + (size_t) rect->top * stride + (size_t) rect->left * 4u;
+  if (rgba[0] == 0 && rgba[1] == 0 && rgba[2] == 0 && rgba[3] == 0) {
+    for (unsigned int y = rect->top; y < rect->bottom; ++y, first += stride) {
+      memset(first, 0, row);
+    }
+    return;
+  }
+  for (size_t x = 0; x < row; x += 4u) memcpy(first + x, rgba, 4u);
+  unsigned char* line = first + stride;
+  for (unsigned int y = rect->top + 1u; y < rect->bottom; ++y, line += stride) {
+    memcpy(line, first, row);
+  }
+}
+
+unsigned char* image_get_upload_pixels(unsigned char* canvas, unsigned int width,
+                                       unsigned int height, ImageRect* dirty, bool init,
+                                       unsigned char** staging, size_t* staging_size,
+                                       int* x, int* y, int* upload_width, int* upload_height)
+{
+  if (canvas == NULL || width == 0 || height == 0) return NULL;
+  if (init) image_rect_set_full(dirty, width, height);
+  if (image_rect_is_empty(dirty)) return NULL;
+
+  unsigned int left = dirty->left;
+  unsigned int top = dirty->top;
+  unsigned int dirty_width = dirty->right - left;
+  unsigned int dirty_height = dirty->bottom - top;
+  const uint64_t dirty_area = (uint64_t) dirty_width * dirty_height;
+  const uint64_t canvas_area = (uint64_t) width * height;
+  const size_t canvas_stride = (size_t) width * 4u;
+
+  // Avoid an almost full-frame staging copy. Full-width rows are already
+  // contiguous, and large narrow rectangles are cheaper to upload directly as
+  // the complete canvas.
+  if (dirty_width != width &&
+      dirty_area * 100u >= canvas_area * IMAGE_DIRTY_FULL_UPLOAD_PERCENT) {
+    left = 0;
+    top = 0;
+    dirty_width = width;
+    dirty_height = height;
+  }
+
+  unsigned char* pixels;
+  if (left == 0 && dirty_width == width) {
+    pixels = canvas + (size_t) top * canvas_stride;
+  } else {
+    const size_t row_size = (size_t) dirty_width * 4u;
+    const size_t upload_size = row_size * dirty_height;
+    if (*staging_size < upload_size) {
+      unsigned char* replacement = (unsigned char*) realloc(*staging, upload_size);
+      if (replacement == NULL) {
+        // Keep the GPU image correct under memory pressure. The full canvas is
+        // contiguous and requires no staging allocation.
+        left = 0;
+        top = 0;
+        dirty_width = width;
+        dirty_height = height;
+        pixels = canvas;
+        goto UploadReady;
+      }
+      *staging = replacement;
+      *staging_size = upload_size;
+    }
+    const unsigned char* source = canvas + (size_t) top * canvas_stride + (size_t) left * 4u;
+    unsigned char* destination = *staging;
+    for (unsigned int row = 0; row < dirty_height; ++row) {
+      memcpy(destination, source, row_size);
+      destination += row_size;
+      source += canvas_stride;
+    }
+    pixels = *staging;
+  }
+
+UploadReady:
+  *x = (int) left;
+  *y = (int) top;
+  *upload_width = (int) dirty_width;
+  *upload_height = (int) dirty_height;
+  image_rect_clear(dirty);
+  return pixels;
+}
+
 #ifndef _WIN32
 unsigned char* image_read_fd(int fd, size_t* length)
 {

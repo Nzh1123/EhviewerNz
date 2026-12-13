@@ -22,30 +22,23 @@
 #ifdef IMAGE_SUPPORT_GIF
 
 #include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "image_gif.h"
 #include "image_utils.h"
-#include "java_wrapper.h"
 #include "../log.h"
 #include "../utils.h"
 
-static int error_code = 0;
-
 #define GIF_DEFAULT_FRAME_DELAY 100
+#define GIF_NO_FRAME UINT_MAX
+#define GIF_INITIAL_FRAME_CAPACITY 16u
 
-typedef struct {
-  unsigned char red;
-  unsigned char green;
-  unsigned char blue;
-  unsigned char alpha;
-} RGBA;
-
-// giflib reads each sub-block separately. Serving it from memory avoids one JNI
-// round trip per read.
-static int memory_read_fun(GifFileType* gif, GifByteType* bytes, int size) {
-  GifMemoryReader* reader = gif->UserData;
+// giflib reads each sub-block separately; serve it from memory.
+static int memory_read_fun(GifFileType* gif_file, GifByteType* bytes, int size)
+{
+  GifMemoryReader* reader = gif_file->UserData;
   if (reader == NULL || size <= 0 || reader->position >= reader->length) return 0;
   size_t count = reader->length - reader->position;
   if (count > (size_t) size) count = (size_t) size;
@@ -54,106 +47,297 @@ static int memory_read_fun(GifFileType* gif, GifByteType* bytes, int size) {
   return (int) count;
 }
 
-static void free_reader(GifMemoryReader** reader) {
-  if (*reader != NULL) {
-    free((*reader)->data);
-    free(*reader);
-    *reader = NULL;
-  }
+// Each DGifGetImageDesc() appends a SavedImage; frames are decoded one at a time instead.
+static void forget_saved_images(GifFileType* gif_file)
+{
+  GifFreeSavedImages(gif_file);
+  gif_file->SavedImages = NULL;
+  gif_file->ImageCount = 0;
 }
 
-static void generate_prepare(GIF_FRAME_INFO* frame_info_array, int count)
+static void set_frame_rect(GIF* gif, GIF_FRAME_INFO* frame, const GifImageDesc* desc)
 {
-  int disposal = 0xff;
-  int i;
-
-  for (i = 0; i < count; i++){
-    GIF_FRAME_INFO* frame_info = frame_info_array + i;
-
-    switch (disposal) {
-      case DISPOSAL_UNSPECIFIED:
-      case DISPOSE_DO_NOT:
-        frame_info->prepare = IMAGE_GIF_PREPARE_NONE;
-        break;
-      case DISPOSE_BACKGROUND:
-        frame_info->prepare = IMAGE_GIF_PREPARE_BACKGROUND;
-        break;
-      case DISPOSE_PREVIOUS:
-        frame_info->prepare = IMAGE_GIF_PREPARE_USE_BACKUP;
-        break;
-      default:
-        frame_info->prepare = IMAGE_GIF_PREPARE_BACKGROUND;
-        break;
-    }
-
-    disposal = frame_info->disposal;
-  }
+  image_rect_clear(&frame->rect);
+  if (desc->Left < 0 || desc->Top < 0 || desc->Width <= 0 || desc->Height <= 0) return;
+  image_rect_add(&frame->rect, (unsigned int) desc->Left, (unsigned int) desc->Top,
+                 (unsigned int) desc->Width, (unsigned int) desc->Height,
+                 gif->width, gif->height);
 }
 
-static void read_gcb(GifFileType* gif_file, int index, GIF_FRAME_INFO* frame_info)
+static bool append_frame(GIF* gif, size_t* capacity, const GIF_FRAME_INFO* frame)
 {
+  if (gif->frame_count == *capacity) {
+    if (*capacity > UINT_MAX / 2u) return false;
+    const size_t grown = *capacity == 0 ? GIF_INITIAL_FRAME_CAPACITY : *capacity * 2u;
+    GIF_FRAME_INFO* frames = (GIF_FRAME_INFO*) realloc(gif->frames, grown * sizeof(GIF_FRAME_INFO));
+    if (frames == NULL) return false;
+    gif->frames = frames;
+    *capacity = grown;
+  }
+  gif->frames[gif->frame_count++] = *frame;
+  return true;
+}
+
+// Records every complete frame's descriptor offset and graphics control block without
+// decompressing any pixels. A truncated tail keeps the frames read before it.
+static bool scan_frames(GIF* gif)
+{
+  GifFileType* gif_file = gif->gif_file;
+  size_t capacity = 0;
   GraphicsControlBlock gcb;
-  if (DGifSavedExtensionToGCB(gif_file, index, &gcb) == GIF_OK) {
-    frame_info->tran = gcb.TransparentColor;
-    const int delay = gcb.DelayTime * 10;
-    // Match android-gif-drawable and Image1's historical handling of missing
-    // or unrealistically short GIF delays.
-    frame_info->delay = delay <= 10 ? GIF_DEFAULT_FRAME_DELAY : delay;
-    frame_info->disposal = gcb.DisposalMode;
-    frame_info->prepare = IMAGE_GIF_PREPARE_UNKNOWN;
-  } else {
-    frame_info->tran = -1;
-    frame_info->delay = GIF_DEFAULT_FRAME_DELAY;
-    frame_info->disposal = DISPOSE_DO_NOT;
-    frame_info->prepare = IMAGE_GIF_PREPARE_UNKNOWN;
-  }
-}
+  bool has_gcb = false;
 
-static int calculate_total_duration(GIF* gif)
-{
-  if (gif->frame_info_array == NULL || gif->gif_file == NULL) return 0;
-  int duration = 0;
-  for (int i = 0; i < gif->gif_file->ImageCount; ++i) {
-    const int delay = gif->frame_info_array[i].delay;
-    gif->frame_info_array[i].start = duration;
-    duration = duration > INT_MAX - delay ? INT_MAX : duration + delay;
-  }
-  return duration;
-}
+  for (;;) {
+    GifRecordType type;
+    if (DGifGetRecordType(gif_file, &type) == GIF_ERROR) break;
 
-static void generate_seek_index(GIF* gif)
-{
-  if (gif->gif_file == NULL || gif->frame_info_array == NULL) return;
-  int replay_start = 0;
-  for (int i = 0; i < gif->gif_file->ImageCount; ++i) {
-    GIF_FRAME_INFO* frame = &gif->frame_info_array[i];
-    const GifImageDesc* desc = &gif->gif_file->SavedImages[i].ImageDesc;
-    const bool opaque_canvas = frame->tran < 0 && desc->Left == 0 && desc->Top == 0
-        && desc->Width == gif->gif_file->SWidth && desc->Height == gif->gif_file->SHeight;
-    // DISPOSE_PREVIOUS needs its pre-frame backup even if this frame covers
-    // the entire canvas, so it cannot begin a new independent composition.
-    if (i == 0 || (frame->disposal != DISPOSE_PREVIOUS
-        && (frame->prepare == IMAGE_GIF_PREPARE_BACKGROUND || opaque_canvas))) replay_start = i;
-    frame->replay_start = replay_start;
-  }
-}
+    if (type == IMAGE_DESC_RECORD_TYPE) {
+      GIF_FRAME_INFO frame;
+      memset(&frame, 0, sizeof(frame));
+      frame.descriptor = gif->reader.position;
+      if (DGifGetImageDesc(gif_file) == GIF_ERROR) break;
+      const GifImageDesc desc = gif_file->Image;
+      forget_saved_images(gif_file);
 
-static void fix_gif_file(GifFileType* gif_file) {
-  if (gif_file->ImageCount == 0) {
-    return;
-  }
+      int code_size;
+      GifByteType* block = NULL;
+      bool complete = DGifGetCode(gif_file, &code_size, &block) == GIF_OK;
+      while (complete && block != NULL) {
+        complete = DGifGetCodeNext(gif_file, &block) == GIF_OK;
+      }
+      if (!complete) break;
 
-  SavedImage last_image = gif_file->SavedImages[gif_file->ImageCount - 1];
-  // If RasterBits is NULL, discard this frame
-  if (last_image.RasterBits == NULL) {
-    gif_file->ImageCount--;
-    // Free last image
-    if (last_image.ImageDesc.ColorMap != NULL) {
-      GifFreeMapObject(last_image.ImageDesc.ColorMap);
-      last_image.ImageDesc.ColorMap = NULL;
+      set_frame_rect(gif, &frame, &desc);
+      if (has_gcb) {
+        frame.transparent = gcb.TransparentColor;
+        frame.disposal = gcb.DisposalMode;
+        const int delay = gcb.DelayTime * 10;
+        // Match browsers and android-gif-drawable for missing or unrealistic delays.
+        frame.delay = delay <= 10 ? GIF_DEFAULT_FRAME_DELAY : delay;
+      } else {
+        frame.transparent = NO_TRANSPARENT_COLOR;
+        frame.disposal = DISPOSE_DO_NOT;
+        frame.delay = GIF_DEFAULT_FRAME_DELAY;
+      }
+      // Undefined disposal codes are treated as "not specified".
+      if (frame.disposal < DISPOSAL_UNSPECIFIED || frame.disposal > DISPOSE_PREVIOUS) {
+        frame.disposal = DISPOSAL_UNSPECIFIED;
+      }
+      if (!append_frame(gif, &capacity, &frame)) {
+        WTF_OM;
+        return false;
+      }
+      if (desc.Width > 0 && (size_t) desc.Width > gif->line_capacity) {
+        gif->line_capacity = (size_t) desc.Width;
+      }
+      has_gcb = false;
+    } else if (type == EXTENSION_RECORD_TYPE) {
+      int code;
+      GifByteType* extension = NULL;
+      if (DGifGetExtension(gif_file, &code, &extension) == GIF_ERROR) break;
+      if (code == GRAPHICS_EXT_FUNC_CODE && extension != NULL
+          && DGifExtensionToGCB(extension[0], extension + 1, &gcb) == GIF_OK) {
+        has_gcb = true;
+      }
+      bool complete = true;
+      while (complete && extension != NULL) {
+        complete = DGifGetExtensionNext(gif_file, &extension) == GIF_OK;
+      }
+      if (!complete) break;
+    } else {
+      // TERMINATE_RECORD_TYPE, or garbage after the last frame.
+      break;
     }
-    GifFreeExtensions(&last_image.ExtensionBlockCount, &last_image.ExtensionBlocks);
   }
+  return true;
+}
+
+static bool covers_canvas(const GIF* gif, const GIF_FRAME_INFO* frame)
+{
+  return frame->rect.left == 0 && frame->rect.top == 0
+      && frame->rect.right == gif->width && frame->rect.bottom == gif->height;
+}
+
+// A frame starts an independent composition when the canvas before it is known to be all
+// fill, or when it paints every pixel itself and needs no DISPOSE_PREVIOUS backup.
+static void generate_timeline(GIF* gif)
+{
+  int duration = 0;
+  unsigned int replay_start = 0;
+  bool canvas_is_fill = true;
+  for (unsigned int i = 0; i < gif->frame_count; ++i) {
+    GIF_FRAME_INFO* frame = &gif->frames[i];
+    frame->start = duration;
+    duration = duration > INT_MAX - frame->delay ? INT_MAX : duration + frame->delay;
+
+    const bool paints_everything = covers_canvas(gif, frame) && frame->transparent < 0;
+    if (i == 0 || canvas_is_fill || (paints_everything && frame->disposal != DISPOSE_PREVIOUS)) {
+      replay_start = i;
+    }
+    frame->replay_start = replay_start;
+
+    // The canvas after this frame's disposal, i.e. before the next frame.
+    if (frame->disposal == DISPOSE_PREVIOUS || image_rect_is_empty(&frame->rect)) {
+      // Unchanged.
+    } else if (frame->disposal == DISPOSE_BACKGROUND) {
+      canvas_is_fill = canvas_is_fill || covers_canvas(gif, frame);
+    } else {
+      canvas_is_fill = false;
+    }
+  }
+  gif->total_duration = duration;
+}
+
+static void choose_fill(GIF* gif)
+{
+  const ColorMapObject* map = gif->gif_file->SColorMap;
+  const int background = gif->gif_file->SBackGroundColor;
+  memset(gif->fill, 0, sizeof(gif->fill));
+  gif->opaque = false;
+  // Like android-gif-drawable: an opaque GIF shows its background colour where no frame has
+  // painted yet; a GIF with transparency starts out transparent. Frames never paint
+  // translucent pixels, so the canvas is opaque exactly when this fill is.
+  if (map != NULL && gif->frames[0].transparent < 0
+      && background >= 0 && background < map->ColorCount) {
+    const GifColorType color = map->Colors[background];
+    gif->fill[0] = color.Red;
+    gif->fill[1] = color.Green;
+    gif->fill[2] = color.Blue;
+    gif->fill[3] = 0xff;
+    gif->opaque = true;
+  }
+}
+
+// Decodes one frame straight onto a canvas. Returns the number of rows decoded, or -1 if
+// the frame header cannot be read. A frame whose data is damaged keeps the rows decoded
+// before the damage, as browsers do.
+static int draw_frame(GIF* gif, unsigned int index, unsigned char* canvas)
+{
+  const GIF_FRAME_INFO* frame = &gif->frames[index];
+  GifFileType* gif_file = gif->gif_file;
+  gif->reader.position = frame->descriptor;
+  if (DGifGetImageDesc(gif_file) == GIF_ERROR) return -1;
+  forget_saved_images(gif_file);
+
+  const GifImageDesc* desc = &gif_file->Image;
+  if (desc->Width <= 0 || desc->Height <= 0) return 0;
+  if ((size_t) desc->Width > gif->line_capacity) return -1;
+
+  // Opaque palette colours; zero marks the transparent and out-of-range indices, which
+  // leave the canvas untouched.
+  uint32_t palette[256];
+  memset(palette, 0, sizeof(palette));
+  const ColorMapObject* map = desc->ColorMap != NULL ? desc->ColorMap : gif_file->SColorMap;
+  if (map != NULL) {
+    const int count = MIN(map->ColorCount, 256);
+    for (int i = 0; i < count; ++i) {
+      if (i == frame->transparent) continue;
+      const unsigned char rgba[4] = {map->Colors[i].Red, map->Colors[i].Green,
+                                     map->Colors[i].Blue, 0xff};
+      memcpy(&palette[i], rgba, sizeof(rgba));
+    }
+  }
+
+  static const int interlaced_offset[] = {0, 4, 2, 1};
+  static const int interlaced_jump[] = {8, 8, 4, 2};
+  const int passes = desc->Interlace ? 4 : 1;
+  const size_t stride = (size_t) gif->width * 4u;
+  const unsigned int left = (unsigned int) desc->Left;
+  const unsigned int count = left < gif->width
+      ? (unsigned int) MIN((unsigned int) desc->Width, gif->width - left) : 0u;
+  int decoded = 0;
+  for (int pass = 0; pass < passes; ++pass) {
+    const int first = desc->Interlace ? interlaced_offset[pass] : 0;
+    const int jump = desc->Interlace ? interlaced_jump[pass] : 1;
+    for (int row = first; row < desc->Height; row += jump) {
+      if (DGifGetLine(gif_file, gif->line, desc->Width) == GIF_ERROR) return decoded;
+      ++decoded;
+      const unsigned int y = (unsigned int) desc->Top + (unsigned int) row;
+      if (count == 0 || y >= gif->height) continue;
+      unsigned char* destination = canvas + (size_t) y * stride + (size_t) left * 4u;
+      for (unsigned int x = 0; x < count; ++x) {
+        const uint32_t color = palette[gif->line[x]];
+        if (color != 0) memcpy(destination + (size_t) x * 4u, &color, 4u);
+      }
+    }
+  }
+  return decoded;
+}
+
+// Draws a frame onto the back canvas, whose content must be the canvas just before it.
+static bool draw_into_back(GIF* gif, unsigned int index, int* rows)
+{
+  const GIF_FRAME_INFO* frame = &gif->frames[index];
+  gif->back_restore_valid = false;
+  if (frame->disposal == DISPOSE_PREVIOUS && !image_rect_is_empty(&frame->rect)) {
+    if (gif->back_restore == NULL) {
+      gif->back_restore = (unsigned char*) malloc(gif->canvas_size);
+      if (gif->back_restore == NULL) {
+        WTF_OM;
+        return false;
+      }
+    }
+    image_copy_rect(gif->back_restore, gif->back, gif->width, &frame->rect);
+    gif->back_restore_valid = true;
+  }
+  const int decoded = draw_frame(gif, index, gif->back);
+  if (decoded < 0) {
+    LOGE(MSG("Can't read GIF frame %u"), index);
+    return false;
+  }
+  image_rect_add_rect(&gif->back_diff, &frame->rect);
+  gif->back_frame = index;
+  if (rows != NULL) *rows = decoded;
+  return true;
+}
+
+// Composes the frame after the front one: the back canvas catches up with the front canvas
+// by copying only where they differ, then the front frame's disposal is applied.
+static bool compose_from_front(GIF* gif, unsigned int index)
+{
+  image_copy_rect(gif->back, gif->front, gif->width, &gif->back_diff);
+  image_rect_clear(&gif->back_diff);
+  const GIF_FRAME_INFO* previous = &gif->frames[gif->front_frame];
+  if (!image_rect_is_empty(&previous->rect)) {
+    if (previous->disposal == DISPOSE_BACKGROUND) {
+      image_fill_rect(gif->back, gif->width, &previous->rect, gif->fill);
+      image_rect_add_rect(&gif->back_diff, &previous->rect);
+    } else if (previous->disposal == DISPOSE_PREVIOUS && gif->front_restore_valid) {
+      image_copy_rect(gif->back, gif->front_restore, gif->width, &previous->rect);
+      image_rect_add_rect(&gif->back_diff, &previous->rect);
+    }
+  }
+  return draw_into_back(gif, index, NULL);
+}
+
+// Composes a frame that starts an independent composition, such as frame zero of a loop.
+static bool compose_from_fill(GIF* gif, unsigned int index, int* rows)
+{
+  ImageRect full;
+  image_rect_set_full(&full, gif->width, gif->height);
+  image_fill_rect(gif->back, gif->width, &full, gif->fill);
+  gif->back_diff = full;
+  return draw_into_back(gif, index, rows);
+}
+
+static void publish(GIF* gif)
+{
+  GIF_lock_pixels(gif);
+  unsigned char* canvas = gif->front;
+  gif->front = gif->back;
+  gif->back = canvas;
+  canvas = gif->front_restore;
+  gif->front_restore = gif->back_restore;
+  gif->back_restore = canvas;
+  const bool restore_valid = gif->front_restore_valid;
+  gif->front_restore_valid = gif->back_restore_valid;
+  gif->back_restore_valid = restore_valid;
+  const unsigned int frame = gif->front_frame;
+  gif->front_frame = gif->back_frame;
+  gif->back_frame = frame;
+  // The canvases differ only within back_diff, which is exactly what the GPU has to update.
+  image_rect_add_rect(&gif->dirty, &gif->back_diff);
+  GIF_unlock_pixels(gif);
 }
 
 void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, bool partially)
@@ -169,250 +353,115 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
 
 void* GIF_decode_buffer(unsigned char* data, size_t length, bool partially)
 {
-  GIF* gif = NULL;
-  GifFileType* gif_file = NULL;
-  void* buffer = NULL;
-  void*shown_buffer = NULL;
-  GIF_FRAME_INFO* frame_info_array = NULL;
-  GifMemoryReader* reader = NULL;
-  int i;
-
-  reader = (GifMemoryReader*) malloc(sizeof(GifMemoryReader));
-  if (reader == NULL) {
+  (void) partially;
+  if (data == NULL) return NULL;
+  GIF* gif = (GIF*) calloc(1, sizeof(GIF));
+  if (gif == NULL) {
     WTF_OM;
     free(data);
     return NULL;
   }
-  reader->data = data;
-  reader->length = length;
-  reader->position = 0;
+  gif->data = data;
+  gif->length = length;
+  gif->reader.data = data;
+  gif->reader.length = length;
+  gif->front_frame = GIF_NO_FRAME;
+  gif->back_frame = GIF_NO_FRAME;
 
-  gif = (GIF*) calloc(1, sizeof(GIF));
-  if (gif == NULL) {
+  int error = 0;
+  gif->gif_file = DGifOpen(&gif->reader, &memory_read_fun, &error);
+  if (gif->gif_file == NULL) {
+    LOGE(MSG("GIF open error code %d"), error);
+    GIF_recycle(NULL, gif);
+    return NULL;
+  }
+  if (gif->gif_file->SWidth <= 0 || gif->gif_file->SHeight <= 0) {
+    LOGE(MSG("Invalid GIF canvas size"));
+    GIF_recycle(NULL, gif);
+    return NULL;
+  }
+  gif->width = (unsigned int) gif->gif_file->SWidth;
+  gif->height = (unsigned int) gif->gif_file->SHeight;
+  gif->canvas_size = (size_t) gif->width * gif->height * 4u;
+
+  if (!scan_frames(gif) || gif->frame_count == 0) {
+    LOGE(MSG("No GIF frame"));
+    GIF_recycle(NULL, gif);
+    return NULL;
+  }
+  choose_fill(gif);
+  generate_timeline(gif);
+
+  gif->line = (GifPixelType*) malloc(MAX(gif->line_capacity, (size_t) 1));
+  gif->front = (unsigned char*) malloc(gif->canvas_size);
+  gif->back = (unsigned char*) malloc(gif->canvas_size);
+  if (gif->line == NULL || gif->front == NULL || gif->back == NULL) {
     WTF_OM;
-    free_reader(&reader);
+    GIF_recycle(NULL, gif);
     return NULL;
   }
-
-  // Open
-  gif_file = DGifOpen(reader, &memory_read_fun, &error_code);
-  if (gif_file == NULL) {
-    LOGE(MSG("GIF open error code %d"), error_code);
-    free(gif);
-    free_reader(&reader);
-    return NULL;
-  }
-
-  // Buffer
-  buffer = calloc((size_t) gif_file->SWidth * gif_file->SHeight, sizeof(RGBA));
-  shown_buffer = calloc((size_t) gif_file->SWidth * gif_file->SHeight, sizeof(RGBA));
-  if (buffer == NULL || shown_buffer == NULL) {
-    WTF_OM;
-    free(buffer);
-    free(shown_buffer);
-    DGifCloseFile(gif_file, &error_code);
-    free(gif);
-    free_reader(&reader);
-    return NULL;
-  }
-
-  if (partially) {
-    // Glance
-    if (DGifGlance(gif_file) != GIF_OK) {
-      LOGE(MSG("GIF error code %d"), error_code);
-      DGifCloseFile(gif_file, &error_code);
-      free(buffer);
-      free(shown_buffer);
-      free(gif);
-      free_reader(&reader);
-      return NULL;
-    }
-
-    // Frame info
-    frame_info_array = (GIF_FRAME_INFO*) malloc(sizeof(GIF_FRAME_INFO));
-    if (frame_info_array == NULL) {
-      WTF_OM;
-      DGifCloseFile(gif_file, &error_code);
-      free(buffer);
-      free(shown_buffer);
-      free(gif);
-      free_reader(&reader);
-      return NULL;
-    }
-
-    // Read gcb
-    read_gcb(gif_file, 0, frame_info_array);
-
-    gif->partially = true;
-    gif->reader = reader;
-  } else {
-    // Slurp
-    if (DGifSlurp(gif_file) == GIF_ERROR) {
-      fix_gif_file(gif_file);
-    }
-    if (gif_file->ImageCount <= 0) {
-      LOGE(MSG("No frame"));
-      DGifCloseFile(gif_file, &error_code);
-      free(buffer);
-      free(shown_buffer);
-      free(gif);
-      free_reader(&reader);
-      return NULL;
-    }
-
-    // Frame info
-    frame_info_array = (GIF_FRAME_INFO*) malloc(gif_file->ImageCount * sizeof(GIF_FRAME_INFO));
-    if (frame_info_array == NULL) {
-      WTF_OM;
-      DGifCloseFile(gif_file, &error_code);
-      free(buffer);
-      free(shown_buffer);
-      free(gif);
-      free_reader(&reader);
-      return NULL;
-    }
-
-    // Read gcb
-    for (i = 0; i < gif_file->ImageCount; i++) {
-      read_gcb(gif_file, i, frame_info_array + i);
-    }
-
-    // Generate prepare
-    generate_prepare(frame_info_array, gif_file->ImageCount);
-
-    // Every frame is decoded into SavedImages; the encoded data is no longer needed.
-    free_reader(&reader);
-
-    gif->partially = false;
-    gif->reader = NULL;
-  }
-
-  gif->gif_file = gif_file;
-  gif->frame_info_array = frame_info_array;
-  gif->buffer = buffer;
-  gif->buffer_index = -1;
-  gif->backup = NULL;
-  gif->shown_buffer = shown_buffer;
-  gif->prepared_buffer = NULL;
-  gif->prepared_backup = NULL;
-  gif->prepared_buffer_index = -1;
-  gif->frame_prepared = false;
-  gif->prepared_looped = false;
-  gif->total_duration = calculate_total_duration(gif);
-  generate_seek_index(gif);
-
   if (pthread_mutex_init(&gif->frame_buffer_mutex, NULL) != 0) {
-    free_reader(&gif->reader);
-    DGifCloseFile(gif_file, &error_code);
-    free(frame_info_array);
-    free(buffer);
-    free(shown_buffer);
-    free(gif);
+    GIF_recycle(NULL, gif);
     return NULL;
   }
   gif->frame_buffer_mutex_initialized = true;
 
-  GIF_advance(gif);
-
+  // A first frame without a single decodable row is left to the platform decoder.
+  int rows = 0;
+  if (!compose_from_fill(gif, 0, &rows)
+      || (rows == 0 && !image_rect_is_empty(&gif->frames[0].rect))) {
+    LOGE(MSG("Can't decode the first GIF frame"));
+    GIF_recycle(NULL, gif);
+    return NULL;
+  }
+  publish(gif);
   return gif;
 }
 
 bool GIF_complete(JNIEnv* env, GIF* gif)
 {
-  int i;
-
-  if (!gif->partially) {
-    return true;
-  }
-  image_seek_cache_clear(&gif->seek_cache);
-
-  if (gif->gif_file == NULL || gif->reader == NULL) {
-    LOGE(MSG("Some stuff is NULL"));
-    return false;
-  }
-
-  if (DGifSlurp(gif->gif_file) == GIF_ERROR) {
-    fix_gif_file(gif->gif_file);
-  }
-
-  // Every frame is decoded into SavedImages; the encoded data is no longer needed.
-  free_reader(&gif->reader);
-
-  gif->partially = false;
-
-  gif->frame_info_array = (GIF_FRAME_INFO*) realloc(gif->frame_info_array,
-      gif->gif_file->ImageCount * sizeof(GIF_FRAME_INFO));
-  if (gif->frame_info_array == NULL) {
-    WTF_OM;
-    return false;
-  }
-
-  // Read gcb
-  for (i = 0; i < gif->gif_file->ImageCount; i++) {
-    read_gcb(gif->gif_file, i, gif->frame_info_array + i);
-  }
-
-  // Generate prepare
-  generate_prepare(gif->frame_info_array, gif->gif_file->ImageCount);
-
-  gif->total_duration = calculate_total_duration(gif);
-  generate_seek_index(gif);
-
+  (void) env;
+  (void) gif;
   return true;
 }
 
 bool GIF_is_completed(GIF* gif)
 {
-  return !gif->partially;
+  (void) gif;
+  return true;
 }
 
 void* GIF_get_pixels(GIF* gif)
 {
-  return gif == NULL ? NULL : gif->shown_buffer;
+  return gif == NULL ? NULL : gif->front;
+}
+
+void* GIF_get_upload_pixels(GIF* gif, bool init, int* x, int* y, int* width, int* height)
+{
+  if (gif == NULL) return NULL;
+  return image_get_upload_pixels(gif->front, gif->width, gif->height, &gif->dirty, init,
+                                 &gif->upload_buffer, &gif->upload_buffer_size,
+                                 x, y, width, height);
 }
 
 int GIF_get_width(GIF* gif)
 {
-  return gif->gif_file->SWidth;
+  return (int) gif->width;
 }
 
 int GIF_get_height(GIF* gif)
 {
-  return gif->gif_file->SHeight;
+  return (int) gif->height;
 }
 
 int GIF_get_byte_count(GIF* gif)
 {
-  int i;
-  SavedImage saved_image;
-  size_t size = 0;
-  // Add buffer size
-  if (gif->buffer != NULL) {
-    size += (size_t) gif->gif_file->SWidth * gif->gif_file->SHeight * 4;
-  }
-  // Add backup size
-  if (gif->backup != NULL) {
-    size += (size_t) gif->gif_file->SWidth * gif->gif_file->SHeight * 4;
-  }
-  // Add shown buffer size
-  if (gif->shown_buffer != NULL) {
-    size += (size_t) gif->gif_file->SWidth * gif->gif_file->SHeight * 4;
-  }
-  if (gif->prepared_buffer != NULL) {
-    size += (size_t) gif->gif_file->SWidth * gif->gif_file->SHeight * 4;
-  }
-  if (gif->prepared_backup != NULL) {
-    size += (size_t) gif->gif_file->SWidth * gif->gif_file->SHeight * 4;
-  }
-  // Add frames size
-  if (gif->gif_file->SavedImages != NULL) {
-    for (i = 0; i < gif->gif_file->ImageCount; i++) {
-      saved_image = gif->gif_file->SavedImages[i];
-      if (saved_image.RasterBits != NULL) {
-        size += (size_t) saved_image.ImageDesc.Width * saved_image.ImageDesc.Height;
-      }
-    }
-  }
+  size_t size = sizeof(GIF) + gif->length + gif->line_capacity
+      + (size_t) gif->frame_count * sizeof(GIF_FRAME_INFO) + gif->upload_buffer_size;
+  if (gif->front != NULL) size += gif->canvas_size;
+  if (gif->back != NULL) size += gif->canvas_size;
+  if (gif->front_restore != NULL) size += gif->canvas_size;
+  if (gif->back_restore != NULL) size += gif->canvas_size;
   size += image_seek_cache_size(&gif->seek_cache);
   return size > INT_MAX ? INT_MAX : (int) size;
 }
@@ -422,181 +471,10 @@ void GIF_render(GIF* gif, int src_x, int src_y,
     int width, int height, bool fill_blank, int default_color)
 {
   GIF_lock_pixels(gif);
-  copy_pixels(gif->shown_buffer, gif->gif_file->SWidth, gif->gif_file->SHeight, src_x, src_y,
+  copy_pixels(gif->front, (int) gif->width, (int) gif->height, src_x, src_y,
       dst, dst_w, dst_h, dst_x, dst_y,
       width, height, fill_blank, default_color);
   GIF_unlock_pixels(gif);
-}
-
-static void backup(GIF* gif)
-{
-  if (gif->backup == NULL) {
-    gif->backup = (unsigned char*) malloc((size_t) (gif->gif_file->SWidth * gif->gif_file->SHeight * 4));
-    if (gif->backup == NULL) {
-      WTF_OM;
-      return;
-    }
-  }
-  memcpy(gif->backup, gif->buffer, (size_t) (gif->gif_file->SWidth * gif->gif_file->SHeight * 4));
-}
-
-static void restore(GIF* gif)
-{
-  if (gif->backup == NULL) {
-    LOGE(MSG("Backup is NULL"));
-  } else {
-    memcpy(gif->buffer, gif->backup, (size_t) (gif->gif_file->SWidth * gif->gif_file->SHeight * 4));
-  }
-}
-
-static void switch_buffer_backup(GIF* gif)
-{
-  unsigned char* temp;
-
-  if (gif->backup == NULL) {
-    backup(gif);
-  } else {
-    temp = gif->buffer;
-    gif->buffer = gif->backup;
-    gif->backup = temp;
-  }
-}
-
-static void clear(RGBA* pixels, int num, RGBA color) {
-  RGBA* ptr = pixels;
-  int i;
-  for (i = 0; i < num; i++) {
-    *(ptr++) = color;
-  }
-}
-
-static bool get_color_from_table(const ColorMapObject* cmap, int index,
-    RGBA* color) {
-  if (cmap == NULL || index < 0 || index >= cmap->ColorCount) {
-    return false;
-  } else {
-    GifColorType gct = cmap->Colors[index];
-    color->red = gct.Red;
-    color->green = gct.Green;
-    color->blue = gct.Blue;
-    color->alpha = 0xff;
-    return true;
-  }
-}
-
-static void clear_bg(GifFileType* gif_file, void* pixels)
-{
-  RGBA color;
-  if (!get_color_from_table(gif_file->SColorMap, gif_file->SBackGroundColor, &color)) {
-    color.red = 0x00;
-    color.green = 0x00;
-    color.blue = 0x00;
-    color.alpha = 0x00;
-  }
-  clear(pixels, gif_file->SWidth * gif_file->SHeight, color);
-}
-
-static void copy_line(GifByteType* src, RGBA* dst,
-    const ColorMapObject* cmap, int tran, int len)
-{
-  for (; len > 0; len--, src++, dst++) {
-    int index = *src;
-    if (tran == -1 || index != tran) {
-      get_color_from_table(cmap, index, dst);
-    }
-  }
-}
-
-static void blend(GifFileType* gif_file, int index, void* pixels, int tran)
-{
-  int width = gif_file->SWidth;
-  int height = gif_file->SHeight;
-  SavedImage cur = gif_file->SavedImages[index];
-  GifImageDesc desc = cur.ImageDesc;
-  int copy_width = MIN(width - desc.Left, desc.Width);
-  int copy_height = MIN(height - desc.Top, desc.Height);
-  ColorMapObject *cmap = desc.ColorMap;
-  GifByteType* src = cur.RasterBits;
-  RGBA* dst = pixels;
-  GifByteType* src_ptr;
-  RGBA* dst_ptr;
-  size_t len;
-  int i;
-
-  if (cmap == NULL) {
-    cmap = gif_file->SColorMap;
-  }
-  if (cmap != NULL) {
-    for (i = 0; i < copy_height; i++) {
-      src_ptr = src + (i * desc.Width);
-      dst_ptr = dst + ((desc.Top + i) * width + desc.Left);
-      len = (size_t) copy_width;
-      copy_line(src_ptr, dst_ptr, cmap, tran, len);
-    }
-  } else {
-    LOGW(MSG("Can't find color map"));
-  }
-}
-
-static bool advance_buffer(GIF* gif, bool* looped)
-{
-  if (gif == NULL || gif->gif_file == NULL || gif->gif_file->ImageCount <= 0) {
-    return false;
-  }
-
-  int index;
-  GIF_FRAME_INFO frame_info;
-
-  index = (gif->buffer_index + 1) % gif->gif_file->ImageCount;
-  if (index != 0 && gif->partially) {
-    LOGE(MSG("The GIF is only decoded partially. Only the first frame can be shown."));
-    return false;
-  }
-
-  if (looped != NULL) *looped = gif->buffer_index >= 0 && index == 0;
-
-  if (gif->frame_info_array == NULL) {
-    frame_info.tran = -1;
-    frame_info.disposal = DISPOSE_DO_NOT;
-    frame_info.delay = GIF_DEFAULT_FRAME_DELAY;
-    frame_info.prepare = IMAGE_GIF_PREPARE_BACKGROUND;
-  } else {
-    memcpy(&frame_info, gif->frame_info_array + index, sizeof(GIF_FRAME_INFO));
-  }
-
-  if (frame_info.disposal == DISPOSE_PREVIOUS && frame_info.prepare == IMAGE_GIF_PREPARE_USE_BACKUP) {
-    switch_buffer_backup(gif);
-  } else {
-    // Backup
-    if (frame_info.disposal == DISPOSE_PREVIOUS) {
-      backup(gif);
-    }
-
-    // Prepare
-    switch (frame_info.prepare) {
-      case IMAGE_GIF_PREPARE_NONE:
-        // Do nothing
-        break;
-      default:
-      case IMAGE_GIF_PREPARE_BACKGROUND:
-        // Set bg
-        clear_bg(gif->gif_file, gif->buffer);
-        break;
-      case IMAGE_GIF_PREPARE_USE_BACKUP:
-        restore(gif);
-        break;
-    }
-  }
-
-  blend(gif->gif_file, index, gif->buffer, frame_info.tran);
-
-  gif->buffer_index = index;
-  return true;
-}
-
-static size_t get_canvas_size(GIF* gif)
-{
-  return (size_t) gif->gif_file->SWidth * gif->gif_file->SHeight * sizeof(RGBA);
 }
 
 void GIF_lock_pixels(GIF* gif)
@@ -615,52 +493,16 @@ void GIF_unlock_pixels(GIF* gif)
 
 bool GIF_prepare_next_frame(GIF* gif)
 {
-  if (gif == NULL || gif->gif_file == NULL || gif->gif_file->ImageCount <= 1) {
+  if (gif == NULL || gif->frame_count <= 1 || gif->front_frame >= gif->frame_count) {
     return false;
   }
   if (gif->frame_prepared) return true;
-
-  const size_t canvas_size = get_canvas_size(gif);
-  if (gif->prepared_buffer == NULL) {
-    gif->prepared_buffer = malloc(canvas_size);
-    if (gif->prepared_buffer == NULL) {
-      WTF_OM;
-      return false;
-    }
-  }
-  memcpy(gif->prepared_buffer, gif->buffer, canvas_size);
-
-  if (gif->backup != NULL) {
-    if (gif->prepared_backup == NULL) {
-      gif->prepared_backup = malloc(canvas_size);
-      if (gif->prepared_backup == NULL) {
-        WTF_OM;
-        return false;
-      }
-    }
-    memcpy(gif->prepared_backup, gif->backup, canvas_size);
-  } else {
-    free(gif->prepared_backup);
-    gif->prepared_backup = NULL;
-  }
-
-  // Compose against a copy of the current disposal state. GIF frames may be
-  // decoded before their deadline while shown_buffer remains immutable for GL.
-  void* current_buffer = gif->buffer;
-  void* current_backup = gif->backup;
-  const int current_index = gif->buffer_index;
-  gif->buffer = gif->prepared_buffer;
-  gif->backup = gif->prepared_backup;
-  bool looped = false;
-  const bool advanced = advance_buffer(gif, &looped);
-  gif->prepared_buffer = gif->buffer;
-  gif->prepared_backup = gif->backup;
-  gif->prepared_buffer_index = gif->buffer_index;
-  gif->buffer = current_buffer;
-  gif->backup = current_backup;
-  gif->buffer_index = current_index;
-  if (!advanced) return false;
-  gif->prepared_looped = looped;
+  // The next frame is composed off-screen and published only at its presentation deadline.
+  const unsigned int next = gif->front_frame + 1u >= gif->frame_count ? 0u : gif->front_frame + 1u;
+  const bool composed = next == 0
+      ? compose_from_fill(gif, 0, NULL) : compose_from_front(gif, next);
+  if (!composed) return false;
+  gif->prepared_looped = next == 0;
   gif->frame_prepared = true;
   return true;
 }
@@ -668,20 +510,9 @@ bool GIF_prepare_next_frame(GIF* gif)
 bool GIF_present_prepared_frame(GIF* gif)
 {
   if (gif == NULL || !gif->frame_prepared) return false;
-
-  GIF_lock_pixels(gif);
-  void* swap = gif->buffer;
-  gif->buffer = gif->prepared_buffer;
-  gif->prepared_buffer = swap;
-  swap = gif->backup;
-  gif->backup = gif->prepared_backup;
-  gif->prepared_backup = swap;
-  gif->buffer_index = gif->prepared_buffer_index;
-  memcpy(gif->shown_buffer, gif->buffer, get_canvas_size(gif));
-  const bool looped = gif->prepared_looped;
+  publish(gif);
   gif->frame_prepared = false;
-  GIF_unlock_pixels(gif);
-  return looped;
+  return gif->prepared_looped;
 }
 
 bool GIF_advance_and_get_looped(GIF* gif)
@@ -692,172 +523,125 @@ bool GIF_advance_and_get_looped(GIF* gif)
 
 void GIF_advance(GIF* gif)
 {
-  if (gif == NULL || gif->gif_file == NULL) return;
-  if (gif->gif_file->ImageCount <= 1 && gif->buffer_index < 0) {
-    if (!advance_buffer(gif, NULL)) return;
-    GIF_lock_pixels(gif);
-    memcpy(gif->shown_buffer, gif->buffer, get_canvas_size(gif));
-    GIF_unlock_pixels(gif);
-    return;
-  }
   GIF_advance_and_get_looped(gif);
 }
 
-static int gif_frame_at_position(GIF* gif, int position_ms) {
+static unsigned int gif_frame_at_position(GIF* gif, int position_ms)
+{
   if (position_ms < 0) position_ms = 0;
   if (position_ms >= gif->total_duration) position_ms = gif->total_duration - 1;
-
-  int target = 0;
-  int end = gif->gif_file->ImageCount;
-  while (target + 1 < end) {
-    const int middle = target + (end - target) / 2;
-    if (gif->frame_info_array[middle].start <= position_ms) target = middle;
+  unsigned int target = 0;
+  unsigned int end = gif->frame_count;
+  while (target + 1u < end) {
+    const unsigned int middle = target + (end - target) / 2u;
+    if (gif->frames[middle].start <= position_ms) target = middle;
     else end = middle;
   }
   return target;
 }
 
+static void store_front(GIF* gif)
+{
+  image_seek_cache_store(&gif->seek_cache, gif->front_frame, gif->front,
+                         gif->front_restore_valid ? gif->front_restore : NULL,
+                         gif->canvas_size);
+}
+
 int GIF_seek_step(GIF* gif, int position_ms)
 {
-  if (gif == NULL || gif->gif_file == NULL || gif->frame_info_array == NULL || gif->partially
-      || gif->gif_file->ImageCount <= 1 || gif->total_duration <= 0) return IMAGE_SEEK_FAILED;
-  const int target = gif_frame_at_position(gif, position_ms);
-  const size_t canvas_size = get_canvas_size(gif);
+  if (gif == NULL || gif->frame_count <= 1 || gif->total_duration <= 0
+      || gif->front_frame >= gif->frame_count) return IMAGE_SEEK_FAILED;
+  const unsigned int target = gif_frame_at_position(gif, position_ms);
   gif->frame_prepared = false;
-  if (gif->buffer_index >= 0) {
-    image_seek_cache_store(&gif->seek_cache, (unsigned int) gif->buffer_index,
-                           gif->buffer, gif->backup, canvas_size);
+  store_front(gif);
+  if (gif->front_frame == target) return gif->frames[target].start;
+
+  const unsigned int base = gif->frames[target].replay_start;
+  const bool can_continue = gif->front_frame >= base && gif->front_frame <= target;
+  const unsigned int first = can_continue ? gif->front_frame + 1u : base;
+  const unsigned int restored = image_seek_cache_restore(&gif->seek_cache, first, target,
+      gif->back, (void**) &gif->back_restore, gif->canvas_size);
+  if (restored != IMAGE_SEEK_CACHE_MISS) {
+    gif->back_restore_valid = gif->back_restore != NULL;
+    gif->back_frame = restored;
+    image_rect_set_full(&gif->back_diff, gif->width, gif->height);
+    publish(gif);
   }
-  if (gif->buffer_index != target) {
-    const int base = gif->frame_info_array[target].replay_start;
-    const bool can_continue = gif->buffer_index >= base && gif->buffer_index <= target;
-    const unsigned int first = (unsigned int) (can_continue ? gif->buffer_index + 1 : base);
-    const unsigned int restored = image_seek_cache_restore(&gif->seek_cache, first,
-        (unsigned int) target, gif->buffer, &gif->backup, canvas_size);
-    if (restored != IMAGE_SEEK_CACHE_MISS) gif->buffer_index = (int) restored;
-    if (gif->buffer_index != target) {
-      const int next = gif->buffer_index >= base && gif->buffer_index < target
-          ? gif->buffer_index + 1 : base;
-      if (gif->buffer_index >= base && next == gif->buffer_index + 1) {
-        if (!advance_buffer(gif, NULL)) return IMAGE_SEEK_FAILED;
-      } else {
-        free(gif->backup);
-        gif->backup = NULL;
-        if (next == 0) {
-          // Match the decoder's original zeroed pre-frame state, including
-          // the backup taken by a DISPOSE_PREVIOUS frame zero.
-          memset(gif->buffer, 0, canvas_size);
-          gif->buffer_index = -1;
-          if (!advance_buffer(gif, NULL)) return IMAGE_SEEK_FAILED;
-        } else {
-          clear_bg(gif->gif_file, gif->buffer);
-          blend(gif->gif_file, next, gif->buffer, gif->frame_info_array[next].tran);
-          gif->buffer_index = next;
-        }
-      }
-      image_seek_cache_store(&gif->seek_cache, (unsigned int) gif->buffer_index,
-                             gif->buffer, gif->backup, canvas_size);
-    }
+  if (gif->front_frame != target) {
+    // Compose exactly one dependency and let the caller reread its live target.
+    const bool next_in_chain = gif->front_frame >= base && gif->front_frame < target;
+    const bool composed = next_in_chain
+        ? compose_from_front(gif, gif->front_frame + 1u) : compose_from_fill(gif, base, NULL);
+    if (!composed) return IMAGE_SEEK_FAILED;
+    publish(gif);
+    store_front(gif);
   }
-  GIF_lock_pixels(gif);
-  memcpy(gif->shown_buffer, gif->buffer, canvas_size);
-  GIF_unlock_pixels(gif);
-  return gif->frame_info_array[gif->buffer_index].start;
+  return gif->frames[gif->front_frame].start;
 }
 
 int GIF_seek_to(GIF* gif, int position_ms,
                 ImageSeekCancelled cancelled, void* context)
 {
-  if (gif == NULL || gif->gif_file == NULL || gif->frame_info_array == NULL ||
-      gif->gif_file->ImageCount <= 1 || gif->total_duration <= 0) return IMAGE_SEEK_FAILED;
-  const int target = gif_frame_at_position(gif, position_ms);
-  const int frame_start = gif->frame_info_array[target].start;
-  if (cancelled != NULL && cancelled(context)) return IMAGE_SEEK_CANCELLED;
-
-  gif->frame_prepared = false;
-  if (target < gif->buffer_index) {
-    gif->buffer_index = -1;
-    free(gif->backup);
-    gif->backup = NULL;
-  }
-  while (gif->buffer_index < target) {
+  if (gif == NULL || gif->frame_count <= 1 || gif->total_duration <= 0
+      || gif->front_frame >= gif->frame_count) return IMAGE_SEEK_FAILED;
+  const unsigned int target = gif_frame_at_position(gif, position_ms);
+  const int frame_start = gif->frames[target].start;
+  while (gif->front_frame != target) {
     if (cancelled != NULL && cancelled(context)) return IMAGE_SEEK_CANCELLED;
-    if (!advance_buffer(gif, NULL)) return IMAGE_SEEK_FAILED;
+    if (GIF_seek_step(gif, frame_start) < 0) return IMAGE_SEEK_FAILED;
   }
-
-  if (cancelled != NULL && cancelled(context)) return IMAGE_SEEK_CANCELLED;
-  GIF_lock_pixels(gif);
-  memcpy(gif->shown_buffer, gif->buffer, get_canvas_size(gif));
-  GIF_unlock_pixels(gif);
   return frame_start;
 }
 
 int GIF_get_current_position(GIF* gif)
 {
-  if (gif == NULL || gif->frame_info_array == NULL || gif->buffer_index <= 0) {
-    return 0;
-  }
-  return gif->frame_info_array[gif->buffer_index].start;
+  if (gif == NULL || gif->front_frame >= gif->frame_count) return 0;
+  return gif->frames[gif->front_frame].start;
 }
 
 int GIF_get_total_duration(GIF* gif)
 {
-  return gif != NULL && gif->gif_file != NULL && gif->gif_file->ImageCount > 1
-      ? gif->total_duration : 0;
+  return gif != NULL && gif->frame_count > 1 ? gif->total_duration : 0;
 }
 
 int GIF_get_delay(GIF* gif)
 {
-  if (gif == NULL || gif->frame_info_array == NULL || gif->buffer_index < 0) {
-    return 0;
-  } else {
-    return gif->frame_info_array[gif->buffer_index].delay;
-  }
+  if (gif == NULL || gif->front_frame >= gif->frame_count) return 0;
+  return gif->frames[gif->front_frame].delay;
 }
 
 int GIF_get_frame_count(GIF* gif)
 {
-  return gif->gif_file->ImageCount;
+  return gif == NULL ? 0 : (int) gif->frame_count;
 }
 
 bool GIF_is_opaque(GIF* gif)
 {
-  return gif != NULL && gif->frame_info_array != NULL &&
-      gif->frame_info_array->tran < 0;
+  return gif != NULL && gif->opaque;
 }
 
 void GIF_recycle(JNIEnv* env, GIF* gif)
 {
+  (void) env;
   if (gif == NULL) return;
   image_seek_cache_clear(&gif->seek_cache);
-  DGifCloseFile(gif->gif_file, &error_code);
-  gif->gif_file = NULL;
-
-  free(gif->frame_info_array);
-  gif->frame_info_array = NULL;
-
-  free(gif->buffer);
-  gif->buffer = NULL;
-
-  free(gif->backup);
-  gif->backup = NULL;
-
-  free(gif->shown_buffer);
-  gif->shown_buffer = NULL;
-
-  free(gif->prepared_buffer);
-  gif->prepared_buffer = NULL;
-
-  free(gif->prepared_backup);
-  gif->prepared_backup = NULL;
-
+  if (gif->gif_file != NULL) {
+    int error;
+    DGifCloseFile(gif->gif_file, &error);
+    gif->gif_file = NULL;
+  }
+  free(gif->frames);
+  free(gif->line);
+  free(gif->front);
+  free(gif->back);
+  free(gif->front_restore);
+  free(gif->back_restore);
+  free(gif->upload_buffer);
+  free(gif->data);
   if (gif->frame_buffer_mutex_initialized) {
     pthread_mutex_destroy(&gif->frame_buffer_mutex);
     gif->frame_buffer_mutex_initialized = false;
   }
-
-  free_reader(&gif->reader);
-
   free(gif);
 }
 

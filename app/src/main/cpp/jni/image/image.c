@@ -633,6 +633,25 @@ void get_image_data(void *image, int format, void **pixel, int *width, int *heig
     }
 }
 
+void *get_upload_data(void *image, int format, bool init,
+                      int *x, int *y, int *width, int *height) {
+#ifdef IMAGE_SUPPORT_GIF
+    if (format == IMAGE_FORMAT_GIF) {
+        return GIF_get_upload_pixels((GIF *) image, init, x, y, width, height);
+    }
+#endif
+#ifdef IMAGE_SUPPORT_WEBP
+    if (format == IMAGE_FORMAT_WEBP) {
+        return WEBP_get_upload_pixels((WEBP *) image, init, x, y, width, height);
+    }
+#endif
+    void *pixels = NULL;
+    *x = 0;
+    *y = 0;
+    get_image_data(image, format, &pixels, width, height);
+    return pixels;
+}
+
 void lock_image_data(void *image, int format) {
 #ifdef IMAGE_SUPPORT_GIF
     if (format == IMAGE_FORMAT_GIF) {
