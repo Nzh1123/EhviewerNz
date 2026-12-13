@@ -22,6 +22,7 @@
 #define IMAGE_IMAGE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "com_hippo_lib_image_Image.h"
 #include "config.h"
@@ -49,6 +50,11 @@
 
 void* decode(JNIEnv* env, InputStream* stream, bool partially, int sample_size,
              int* format);
+// GIF and WebP only. Takes ownership of data.
+void* decode_buffer(unsigned char* data, size_t length, bool partially, int sample_size,
+                    int* format);
+// GIF and WebP only. Reads the whole file with pread() instead of one JNI call per chunk.
+void* decode_fd(int fd, bool partially, int sample_size, int* format);
 void* create(unsigned int width, unsigned int height, const void* data);
 bool complete(JNIEnv* env, void* image, int format);
 bool is_completed(void* image, int format);

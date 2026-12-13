@@ -42,24 +42,24 @@ typedef struct {
   unsigned char alpha;
 } RGBA;
 
-static int custom_read_fun(GifFileType* gif, GifByteType* bytes, int size) {
-  bool attach;
-  int read;
-  PatchHeadInputStream* patch_head_input_stream = gif->UserData;
-  JNIEnv *env = obtain_env(&attach);
+// giflib reads each sub-block separately. Serving it from memory avoids one JNI
+// round trip per read.
+static int memory_read_fun(GifFileType* gif, GifByteType* bytes, int size) {
+  GifMemoryReader* reader = gif->UserData;
+  if (reader == NULL || size <= 0 || reader->position >= reader->length) return 0;
+  size_t count = reader->length - reader->position;
+  if (count > (size_t) size) count = (size_t) size;
+  memcpy(bytes, reader->data + reader->position, count);
+  reader->position += count;
+  return (int) count;
+}
 
-  if (env == NULL) {
-    LOGE(MSG("Can't get JNIEnv"));
-    return 0;
+static void free_reader(GifMemoryReader** reader) {
+  if (*reader != NULL) {
+    free((*reader)->data);
+    free(*reader);
+    *reader = NULL;
   }
-
-  read = read_patch_head_input_stream(env, patch_head_input_stream, bytes, 0, (size_t) size);
-
-  if (attach) {
-    release_env();
-  }
-
-  return read;
 }
 
 static void generate_prepare(GIF_FRAME_INFO* frame_info_array, int count)
@@ -158,28 +158,48 @@ static void fix_gif_file(GifFileType* gif_file) {
 
 void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, bool partially)
 {
+  size_t length = 0;
+  unsigned char* data = (unsigned char*) read_patch_head_input_stream_all(
+      env, patch_head_input_stream, &length);
+  close_patch_head_input_stream(env, patch_head_input_stream);
+  destroy_patch_head_input_stream(env, &patch_head_input_stream);
+  if (data == NULL) return NULL;
+  return GIF_decode_buffer(data, length, partially);
+}
+
+void* GIF_decode_buffer(unsigned char* data, size_t length, bool partially)
+{
   GIF* gif = NULL;
   GifFileType* gif_file = NULL;
   void* buffer = NULL;
   void*shown_buffer = NULL;
   GIF_FRAME_INFO* frame_info_array = NULL;
+  GifMemoryReader* reader = NULL;
   int i;
+
+  reader = (GifMemoryReader*) malloc(sizeof(GifMemoryReader));
+  if (reader == NULL) {
+    WTF_OM;
+    free(data);
+    return NULL;
+  }
+  reader->data = data;
+  reader->length = length;
+  reader->position = 0;
 
   gif = (GIF*) calloc(1, sizeof(GIF));
   if (gif == NULL) {
     WTF_OM;
-    close_patch_head_input_stream(env, patch_head_input_stream);
-    destroy_patch_head_input_stream(env, &patch_head_input_stream);
+    free_reader(&reader);
     return NULL;
   }
 
   // Open
-  gif_file = DGifOpen(patch_head_input_stream, &custom_read_fun, &error_code);
+  gif_file = DGifOpen(reader, &memory_read_fun, &error_code);
   if (gif_file == NULL) {
-    WTF_OM;
+    LOGE(MSG("GIF open error code %d"), error_code);
     free(gif);
-    close_patch_head_input_stream(env, patch_head_input_stream);
-    destroy_patch_head_input_stream(env, &patch_head_input_stream);
+    free_reader(&reader);
     return NULL;
   }
 
@@ -192,8 +212,7 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
     free(shown_buffer);
     DGifCloseFile(gif_file, &error_code);
     free(gif);
-    close_patch_head_input_stream(env, patch_head_input_stream);
-    destroy_patch_head_input_stream(env, &patch_head_input_stream);
+    free_reader(&reader);
     return NULL;
   }
 
@@ -205,8 +224,7 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
       free(buffer);
       free(shown_buffer);
       free(gif);
-      close_patch_head_input_stream(env, patch_head_input_stream);
-      destroy_patch_head_input_stream(env, &patch_head_input_stream);
+      free_reader(&reader);
       return NULL;
     }
 
@@ -218,8 +236,7 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
       free(buffer);
       free(shown_buffer);
       free(gif);
-      close_patch_head_input_stream(env, patch_head_input_stream);
-      destroy_patch_head_input_stream(env, &patch_head_input_stream);
+      free_reader(&reader);
       return NULL;
     }
 
@@ -227,7 +244,7 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
     read_gcb(gif_file, 0, frame_info_array);
 
     gif->partially = true;
-    gif->patch_head_input_stream = patch_head_input_stream;
+    gif->reader = reader;
   } else {
     // Slurp
     if (DGifSlurp(gif_file) == GIF_ERROR) {
@@ -239,8 +256,7 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
       free(buffer);
       free(shown_buffer);
       free(gif);
-      close_patch_head_input_stream(env, patch_head_input_stream);
-      destroy_patch_head_input_stream(env, &patch_head_input_stream);
+      free_reader(&reader);
       return NULL;
     }
 
@@ -252,8 +268,7 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
       free(buffer);
       free(shown_buffer);
       free(gif);
-      close_patch_head_input_stream(env, patch_head_input_stream);
-      destroy_patch_head_input_stream(env, &patch_head_input_stream);
+      free_reader(&reader);
       return NULL;
     }
 
@@ -265,12 +280,11 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
     // Generate prepare
     generate_prepare(frame_info_array, gif_file->ImageCount);
 
-    // Close input stream
-    close_patch_head_input_stream(env, patch_head_input_stream);
-    destroy_patch_head_input_stream(env, &patch_head_input_stream);
+    // Every frame is decoded into SavedImages; the encoded data is no longer needed.
+    free_reader(&reader);
 
     gif->partially = false;
-    gif->patch_head_input_stream = NULL;
+    gif->reader = NULL;
   }
 
   gif->gif_file = gif_file;
@@ -288,10 +302,7 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
   generate_seek_index(gif);
 
   if (pthread_mutex_init(&gif->frame_buffer_mutex, NULL) != 0) {
-    if (gif->patch_head_input_stream != NULL) {
-      close_patch_head_input_stream(env, gif->patch_head_input_stream);
-      destroy_patch_head_input_stream(env, &gif->patch_head_input_stream);
-    }
+    free_reader(&gif->reader);
     DGifCloseFile(gif_file, &error_code);
     free(frame_info_array);
     free(buffer);
@@ -315,7 +326,7 @@ bool GIF_complete(JNIEnv* env, GIF* gif)
   }
   image_seek_cache_clear(&gif->seek_cache);
 
-  if (gif->gif_file == NULL || gif->patch_head_input_stream == NULL) {
+  if (gif->gif_file == NULL || gif->reader == NULL) {
     LOGE(MSG("Some stuff is NULL"));
     return false;
   }
@@ -324,10 +335,8 @@ bool GIF_complete(JNIEnv* env, GIF* gif)
     fix_gif_file(gif->gif_file);
   }
 
-  // Close input stream
-  close_patch_head_input_stream(env, gif->patch_head_input_stream);
-  destroy_patch_head_input_stream(env, &gif->patch_head_input_stream);
-  gif->patch_head_input_stream = NULL;
+  // Every frame is decoded into SavedImages; the encoded data is no longer needed.
+  free_reader(&gif->reader);
 
   gif->partially = false;
 
@@ -847,11 +856,7 @@ void GIF_recycle(JNIEnv* env, GIF* gif)
     gif->frame_buffer_mutex_initialized = false;
   }
 
-  if (gif->patch_head_input_stream != NULL) {
-    close_patch_head_input_stream(env, gif->patch_head_input_stream);
-    destroy_patch_head_input_stream(env, &gif->patch_head_input_stream);
-    gif->patch_head_input_stream = NULL;
-  }
+  free_reader(&gif->reader);
 
   free(gif);
 }

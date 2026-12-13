@@ -21,6 +21,8 @@
 #ifndef STREAM_STREAM_UTILS_H
 #define STREAM_STREAM_UTILS_H
 
-#define BUFFER_SIZE 256
+// Each chunk is one JNI round trip into InputStream.read(). Tiny chunks made reading a
+// multi-megabyte animation cost tens of thousands of upcalls.
+#define BUFFER_SIZE (64 * 1024)
 
 #endif // STREAM_STREAM_UTILS_H

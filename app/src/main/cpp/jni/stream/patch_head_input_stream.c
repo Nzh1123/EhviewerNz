@@ -21,6 +21,8 @@
 #include "config.h"
 #if defined(STREAM_SUPPORT_INPUT) && defined(STREAM_SUPPORT_INPUT_PATCH_HEAD)
 
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -80,10 +82,12 @@ size_t read_patch_head_input_stream(JNIEnv* env, PatchHeadInputStream* patch_hea
 void* read_patch_head_input_stream_all(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, size_t* length)
 {
   size_t len = 0;
+  size_t capacity = READ_BUFFER_SIZE;
   size_t read;
-  void* buffer = NULL;
+  unsigned char* buffer;
+  unsigned char* replacement;
 
-  buffer = malloc(READ_BUFFER_SIZE);
+  buffer = (unsigned char*) malloc(capacity);
   if (buffer == NULL) {
     WTF_OM;
     return NULL;
@@ -91,21 +95,33 @@ void* read_patch_head_input_stream_all(JNIEnv* env, PatchHeadInputStream* patch_
 
   for (;;) {
     // Read from stream
-    read = read_patch_head_input_stream(env, patch_head_input_stream, buffer, len, READ_BUFFER_SIZE);
+    read = read_patch_head_input_stream(env, patch_head_input_stream, buffer, (int) len,
+        capacity - len);
     len += read;
-    // Check stream end
-    if (read < READ_BUFFER_SIZE) {
+    // A short read means the end of the stream
+    if (len < capacity) {
       // Get the end, shrink the buffer
-      buffer = realloc(buffer, len);
+      if (len > 0) {
+        replacement = (unsigned char*) realloc(buffer, len);
+        if (replacement != NULL) buffer = replacement;
+      }
       *length = len;
       return buffer;
     }
-    // Extent buffer
-    buffer = realloc(buffer, len + READ_BUFFER_SIZE);
-    if (buffer == NULL) {
+    // Grow geometrically: growing by a constant step copied the data O(n^2) times.
+    if (capacity > SIZE_MAX / 2 || capacity * 2 > INT_MAX) {
+      free(buffer);
       WTF_OM;
       return NULL;
     }
+    replacement = (unsigned char*) realloc(buffer, capacity * 2);
+    if (replacement == NULL) {
+      free(buffer);
+      WTF_OM;
+      return NULL;
+    }
+    buffer = replacement;
+    capacity *= 2;
   }
 }
 

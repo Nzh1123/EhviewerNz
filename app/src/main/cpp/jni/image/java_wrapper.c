@@ -106,6 +106,26 @@ Java_com_hippo_lib_image_Image1_nativeDecode(JNIEnv* env,
 }
 
 JNIEXPORT jobject JNICALL
+Java_com_hippo_lib_image_Image1_nativeDecodeFd(JNIEnv* env,
+                                               jclass clazz, jint fd,
+                                               jboolean partially,
+                                               jint sample_size)
+{
+  int format;
+  void* image = decode_fd(fd, partially, sample_size, &format);
+  if (image == NULL) {
+    return NULL;
+  }
+
+  jobject image_object = create_image_object(env, image, format,
+      get_width(image, format), get_height(image, format));
+  if (image_object == NULL) {
+    recycle(env, image, format);
+  }
+  return image_object;
+}
+
+JNIEXPORT jobject JNICALL
 Java_com_hippo_lib_image_Image1_nativeCreate(JNIEnv* env,
                                              jclass clazz, jobject bitmap)
 {

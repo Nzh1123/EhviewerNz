@@ -20,8 +20,15 @@
 
 #include "image_utils.h"
 
+#include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 
 #define LITTLE_ENDIAN  0x00
 #define BIG_ENDIAN 0x01
@@ -183,3 +190,54 @@ void copy_pixels(const void* src, int src_w, int src_h, int src_x, int src_y,
     memset_int(dst, color, (size_t) (dst_w * dst_h));
   }
 }
+
+#ifndef _WIN32
+unsigned char* image_read_fd(int fd, size_t* length)
+{
+  struct stat st;
+  if (fd < 0 || length == NULL || fstat(fd, &st) != 0 || st.st_size < 0) return NULL;
+  size_t capacity = (size_t) st.st_size;
+  if ((off_t) capacity != st.st_size) return NULL;
+  if (capacity == 0) capacity = 64u * 1024u;
+  unsigned char* buffer = (unsigned char*) malloc(capacity);
+  if (buffer == NULL) return NULL;
+
+  size_t len = 0;
+  for (;;) {
+    if (len == capacity) {
+      // Allocate exactly once for a stable file: only probe for growth after fstat.
+      unsigned char probe;
+      const ssize_t extra = pread(fd, &probe, 1, (off_t) len);
+      if (extra == 0) break;
+      if (extra < 0) {
+        if (errno == EINTR) continue;
+        free(buffer);
+        return NULL;
+      }
+      if (capacity > SIZE_MAX / 2) {
+        free(buffer);
+        return NULL;
+      }
+      unsigned char* replacement = (unsigned char*) realloc(buffer, capacity * 2);
+      if (replacement == NULL) {
+        free(buffer);
+        return NULL;
+      }
+      buffer = replacement;
+      capacity *= 2;
+      buffer[len++] = probe;
+      continue;
+    }
+    const ssize_t read = pread(fd, buffer + len, capacity - len, (off_t) len);
+    if (read < 0) {
+      if (errno == EINTR) continue;
+      free(buffer);
+      return NULL;
+    }
+    if (read == 0) break;
+    len += (size_t) read;
+  }
+  *length = len;
+  return buffer;
+}
+#endif

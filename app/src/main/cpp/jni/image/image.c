@@ -27,6 +27,9 @@
 #include "filter/gray.h"
 #include "../log.h"
 #include "image_webp.h"
+#include "image_utils.h"
+
+#include <stdlib.h>
 
 static int get_format(JNIEnv *env, InputStream *stream) {
     unsigned char temp[2];
@@ -134,6 +137,40 @@ void *decode(JNIEnv *env, InputStream *stream, bool partially, int sample_size,
             destroy_patch_head_input_stream(env, &patch_head_input_stream);
             return NULL;
     }
+}
+
+void *decode_buffer(unsigned char *data, size_t length, bool partially, int sample_size,
+                    int *format) {
+    *format = IMAGE_FORMAT_UNKNOWN;
+    if (data == NULL) return NULL;
+    if (length >= 2) {
+#ifdef IMAGE_SUPPORT_GIF
+        if (data[0] == IMAGE_GIF_MAGIC_NUMBER_0 && data[1] == IMAGE_GIF_MAGIC_NUMBER_1) {
+            *format = IMAGE_FORMAT_GIF;
+            return GIF_decode_buffer(data, length, partially);
+        }
+#endif
+#ifdef IMAGE_SUPPORT_WEBP
+        if (data[0] == IMAGE_WEBP_MAGIC_NUMBER_0 && data[1] == IMAGE_WEBP_MAGIC_NUMBER_1) {
+            *format = IMAGE_FORMAT_WEBP;
+            return WEBP_decode_buffer(data, length, sample_size);
+        }
+#endif
+    }
+    LOGE(MSG("Only animated formats can be decoded from memory"));
+    free(data);
+    return NULL;
+}
+
+void *decode_fd(int fd, bool partially, int sample_size, int *format) {
+    *format = IMAGE_FORMAT_UNKNOWN;
+    size_t length = 0;
+    unsigned char *data = image_read_fd(fd, &length);
+    if (data == NULL) {
+        LOGE(MSG("Can't read the image file"));
+        return NULL;
+    }
+    return decode_buffer(data, length, partially, sample_size, format);
 }
 
 void *create(unsigned int width, unsigned int height, const void *data) {

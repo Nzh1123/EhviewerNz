@@ -16,9 +16,11 @@ import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.core.graphics.drawable.toDrawable
 import com.hippo.ehviewer.EhApplication
 import java.io.FileInputStream
+import java.io.IOException
 import java.nio.channels.FileChannel
 import kotlin.math.max
 import kotlin.math.min
@@ -65,7 +67,7 @@ class Image private constructor(
                     val sampleSize = if (mAnimatedWebpSource &&
                         animatedWebpDecodeMode == ANIMATED_WEBP_MODE_SAMPLE_2
                     ) 2 else 1
-                    mNativeImage = Image1.decode(source, false, sampleSize)
+                    mNativeImage = decodeNative(source, sampleSize)
                     if (mNativeImage?.format == Image1.FORMAT_WEBP) {
                         mAnimatedWebpSampleSize = sampleSize
                     }
@@ -427,6 +429,23 @@ class Image private constructor(
         fun initialize(ehApplication: EhApplication) {
             screenWidth = ehApplication.resources.displayMetrics.widthPixels
             screenHeight = ehApplication.resources.displayMetrics.heightPixels
+        }
+
+        /**
+         * Reads through a duplicate descriptor so native code can pread() the whole file at
+         * once. Streams that cannot be duplicated keep using the InputStream path.
+         */
+        private fun decodeNative(source: FileInputStream, sampleSize: Int): Image1? {
+            val duplicate = try {
+                ParcelFileDescriptor.dup(source.fd)
+            } catch (_: IOException) {
+                null
+            }
+            if (duplicate != null) {
+                return duplicate.use { Image1.decodeFd(it.fd, sampleSize) }
+            }
+            source.channel.position(0)
+            return Image1.decode(source, false, sampleSize)
         }
 
         private fun isAnimatedWebp(stream: FileInputStream): Boolean {

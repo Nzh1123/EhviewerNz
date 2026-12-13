@@ -26,6 +26,7 @@
 
 #include <pthread.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "patch_head_input_stream.h"
 #include "image_seek.h"
@@ -56,6 +57,13 @@ typedef struct
 
 typedef struct
 {
+  unsigned char* data;
+  size_t length;
+  size_t position;
+} GifMemoryReader;
+
+typedef struct
+{
   GifFileType* gif_file;
   GIF_FRAME_INFO* frame_info_array;
   void* buffer;
@@ -75,10 +83,13 @@ typedef struct
   ImageSeekCache seek_cache;
   pthread_mutex_t frame_buffer_mutex;
   bool frame_buffer_mutex_initialized;
-  PatchHeadInputStream* patch_head_input_stream;
+  // Encoded data, kept only until every frame has been read.
+  GifMemoryReader* reader;
 } GIF;
 
 void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, bool partially);
+// Takes ownership of data.
+void* GIF_decode_buffer(unsigned char* data, size_t length, bool partially);
 bool GIF_complete(JNIEnv* env, GIF* gif);
 bool GIF_is_completed(GIF* gif);
 void* GIF_get_pixels(GIF* gif);

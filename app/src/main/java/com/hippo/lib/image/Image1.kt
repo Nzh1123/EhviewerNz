@@ -285,6 +285,16 @@ class Image1 private constructor(
         }
 
         /**
+         * Decode an animated GIF or WebP file. The native side reads the whole file with
+         * pread(), so the descriptor's offset is left untouched and no JNI call is made
+         * per chunk. Returns null for other formats.
+         */
+        @JvmStatic
+        fun decodeFd(fd: Int, sampleSize: Int = 1): Image1? {
+            return nativeDecodeFd(fd, false, sampleSize.coerceIn(1, 2))
+        }
+
+        /**
          * Create a plain image from Bitmap
          */
         @JvmStatic
@@ -322,6 +332,9 @@ class Image1 private constructor(
         private external fun nativeDecode(
             `is`: InputStream?, partially: Boolean, sampleSize: Int
         ): Image1?
+
+        @JvmStatic
+        private external fun nativeDecodeFd(fd: Int, partially: Boolean, sampleSize: Int): Image1?
 
         //    private static native Image nativeDecode3(InputStream is, boolean partially);
         @JvmStatic
