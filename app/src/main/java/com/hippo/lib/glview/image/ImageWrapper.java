@@ -400,6 +400,15 @@ public class ImageWrapper {
         mImage.start();
     }
 
+    /** Draws a platform-decoded animation's current frame; see {@link Image#renderAnimationFrame()}. */
+    public long renderAnimationFrame() {
+        return mImage.renderAnimationFrame();
+    }
+
+    public boolean isAnimationRunning() {
+        return mImage.getAnimationRunning();
+    }
+
     /**
      * @see Image#getDelay()
      */

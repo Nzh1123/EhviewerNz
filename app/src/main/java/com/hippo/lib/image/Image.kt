@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.ImageDecoder.ALLOCATOR_DEFAULT
 import android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
@@ -41,7 +42,6 @@ class Image private constructor(
 ) {
     private var mObtainedDrawable: Drawable?
     private var mNativeImage: Image1? = null
-    private var mBitmap: Bitmap? = null
     private var mReferences = 0
     private var mAnimatedWebpSource = false
     private var mGifSource = false
@@ -50,6 +50,18 @@ class Image private constructor(
     private var mSourceWidth = 0
     private var mSourceHeight = 0
     private var mRegionSource: ImageRegionSource? = null
+
+    // A platform-decoded animation (AnimatedImageDrawable) is drawn once per frame by the
+    // playback thread into the back bitmap, then published as the front bitmap that the GL
+    // thread uploads. Declared before init, which renders the first frame.
+    private val mRenderLock = Any()
+    private val mFrameLock = Any()
+    private var mFrontBitmap: Bitmap? = null
+    private var mBackBitmap: Bitmap? = null
+    private var mFrameCanvas: Canvas? = null
+    private var mFrameCallback: Drawable.Callback? = null
+    @Volatile
+    private var mNextFrameAt = 0L
 
     init {
         mObtainedDrawable = null
@@ -153,6 +165,29 @@ class Image private constructor(
             mObtainedDrawable = drawable
                 ?: throw IllegalArgumentException("数据解码出错")
         }
+        if (!hardware && mNativeImage == null && animated) {
+            prepareFrameAnimation()
+        }
+    }
+
+    /** Learns the next frame time from the drawable and draws the first frame. */
+    private fun prepareFrameAnimation() {
+        val drawable = mObtainedDrawable ?: return
+        drawable.setBounds(0, 0, width, height)
+        val callback = object : Drawable.Callback {
+            override fun invalidateDrawable(who: Drawable) = Unit
+
+            // A software-canvas draw schedules its next invalidation at an uptime instant.
+            override fun scheduleDrawable(who: Drawable, what: Runnable, `when`: Long) {
+                mNextFrameAt = `when`
+            }
+
+            override fun unscheduleDrawable(who: Drawable, what: Runnable) = Unit
+        }
+        // Drawable keeps only a weak reference to its callback.
+        mFrameCallback = callback
+        drawable.callback = callback
+        renderAnimationFrame()
     }
 
     /** BitmapFactory only honours power-of-two samples for most formats. */
@@ -234,21 +269,49 @@ class Image private constructor(
             (mObtainedDrawable as BitmapDrawable?)?.bitmap?.recycle()
         }
         mObtainedDrawable?.callback = null
-        mObtainedDrawable = null
-        mBitmap?.recycle()
-        mBitmap = null
+        // Wait for a frame being drawn, and for a GL upload, before recycling their bitmaps.
+        synchronized(mRenderLock) {
+            synchronized(mFrameLock) {
+                mObtainedDrawable = null
+                mFrontBitmap?.recycle()
+                mFrontBitmap = null
+                mBackBitmap?.recycle()
+                mBackBitmap = null
+            }
+        }
+        mFrameCallback = null
         release.invoke()
     }
 
-    private fun prepareBitmap() {
-        if (mBitmap != null) return
-        mBitmap = createBitmap(width, height)
+    /**
+     * Draws the platform animation's frame once and publishes it for upload. The drawable
+     * decodes at most one frame per draw, on the calling thread. Returns the uptime at which
+     * the next frame is due, or 0 when the drawable scheduled none (stopped or finished).
+     */
+    fun renderAnimationFrame(): Long = synchronized(mRenderLock) {
+        if (mNativeImage != null || !animated) return 0L
+        val drawable = mObtainedDrawable ?: return 0L
+        val back = synchronized(mFrameLock) {
+            mBackBitmap?.takeUnless { it.isRecycled }
+                ?: createBitmap(width, height).also { mBackBitmap = it }
+        }
+        val canvas = mFrameCanvas ?: Canvas().also { mFrameCanvas = it }
+        canvas.setBitmap(back)
+        back.eraseColor(Color.TRANSPARENT)
+        mNextFrameAt = 0L
+        drawable.draw(canvas)
+        canvas.setBitmap(null)
+        synchronized(mFrameLock) {
+            mBackBitmap = mFrontBitmap
+            mFrontBitmap = back
+        }
+        mNextFrameAt
     }
 
-    private fun updateBitmap() {
-        prepareBitmap()
-        mObtainedDrawable!!.draw(Canvas(mBitmap!!))
-    }
+    /** Whether a platform-decoded animation will produce further frames. */
+    val animationRunning: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            (mObtainedDrawable as? AnimatedImageDrawable)?.isRunning == true
 
     /** A new reference for the caller to close, or null when the page was not sampled. */
     @Synchronized
@@ -298,11 +361,16 @@ class Image private constructor(
             it.texImage(init, offsetX, offsetY, width, height)
             return
         }
+        if (animated) {
+            // Upload the published frame; the playback thread draws the next one meanwhile.
+            synchronized(mFrameLock) {
+                val front = mFrontBitmap?.takeUnless { it.isRecycled } ?: return
+                nativeTexImage(front, init, offsetX, offsetY, width, height)
+            }
+            return
+        }
         try {
-            val bitmap: Bitmap = if (animated) {
-                updateBitmap()
-                mBitmap!!
-            } else {
+            val bitmap: Bitmap = run {
                 if (mObtainedDrawable == null) {
                     return
                 }
@@ -361,8 +429,9 @@ class Image private constructor(
         if (mNativeImage != null) return
         if (!started) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                (mObtainedDrawable as AnimatedImageDrawable?)?.start()
+                (mObtainedDrawable as? AnimatedImageDrawable)?.start()
             }
+            started = true
         }
     }
 

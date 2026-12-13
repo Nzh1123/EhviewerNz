@@ -726,6 +726,10 @@ public class ImageTexture implements Texture, Animatable {
         sPVLock = new PVLock(3);
     }
 
+    private static final long LEGACY_FRAME_FALLBACK_MS = 16L;
+    private static final long LEGACY_IDLE_POLL_MS = 250L;
+    private static final long LEGACY_MAX_SLEEP_MS = 500L;
+
     // A late frame shortens the next one by at most this fraction of its delay, so small
     // scheduling overshoots do not accumulate while a long stall never causes a burst.
     private static final float MAX_CARRIED_LATENESS = 0.5f;
@@ -1698,9 +1702,11 @@ public class ImageTexture implements Texture, Animatable {
             if (listener != null) listener.onPlaybackStalled(ImageTexture.this);
         }
 
+        // Platform-decoded animations: draw each frame once, on this thread, when the
+        // drawable says it is due. The GL thread only uploads the published bitmap.
         public void doRun() {
-            long lastTime = System.nanoTime();
-            long lastDelay = -1L;
+            long nextFrameAt = 0L;
+            boolean rendered = false;
 
             synchronized (mImage) {
                 // Check released, image busy, Need release
@@ -1738,28 +1744,46 @@ public class ImageTexture implements Texture, Animatable {
                     mImageBusy = true;
                 }
 
-                mImage.start();
-                long delay = mImage.getDelay();
-                long time = System.nanoTime();
-                if (-1L != lastDelay) {
-                    delay -= (time - lastTime) / 1000000 - lastDelay;
-                }
-                lastTime = time;
-                lastDelay = delay;
-                mFrameDirty.lazySet(true);
-                invalidateSelf();
-
-                synchronized (mImage) {
-                    // Release image
-                    mImageBusy = false;
-                }
-
-                if (delay > 0) {
-                    try {
-                        Thread.sleep(delay);
-                    } catch (InterruptedException e) {
-                        // Ignore
+                boolean frameChanged = false;
+                boolean running;
+                long now;
+                try {
+                    mImage.start();
+                    now = SystemClock.uptimeMillis();
+                    running = mImage.isAnimationRunning();
+                    boolean due = nextFrameAt > 0L ? now >= nextFrameAt : !rendered || running;
+                    if (due) {
+                        nextFrameAt = mImage.renderAnimationFrame();
+                        rendered = true;
+                        frameChanged = true;
+                        running = mImage.isAnimationRunning();
+                        now = SystemClock.uptimeMillis();
                     }
+                } finally {
+                    synchronized (mImage) {
+                        // Release image
+                        mImageBusy = false;
+                    }
+                }
+                if (frameChanged) {
+                    mFrameDirty.lazySet(true);
+                    invalidateSelf();
+                }
+
+                long delay;
+                if (nextFrameAt > 0L) {
+                    delay = nextFrameAt - now;
+                } else if (running) {
+                    // Running but nothing scheduled: the drawable is catching up.
+                    delay = LEGACY_FRAME_FALLBACK_MS;
+                } else {
+                    // Stopped or finished: the published frame stays valid.
+                    delay = LEGACY_IDLE_POLL_MS;
+                }
+                try {
+                    Thread.sleep(Math.max(1L, Math.min(LEGACY_MAX_SLEEP_MS, delay)));
+                } catch (InterruptedException e) {
+                    // Ignore
                 }
             }
         }
