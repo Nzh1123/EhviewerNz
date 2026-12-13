@@ -78,7 +78,9 @@ static bool decode_fragment(const WebPIterator* iter, int output_width,
                             int output_stride, size_t output_size) {
   WebPDecoderConfig config;
   if (!WebPInitDecoderConfig(&config)) return false;
-  config.output.colorspace = MODE_RGBA;
+  // glview blends with GL_ONE / GL_ONE_MINUS_SRC_ALPHA and Android bitmaps are
+  // premultiplied, so canvases hold premultiplied RGBA.
+  config.output.colorspace = MODE_rgbA;
   config.output.is_external_memory = 1;
   config.output.u.RGBA.rgba = output;
   config.output.u.RGBA.stride = output_stride;
@@ -106,6 +108,8 @@ static bool rect_is_opaque(const unsigned char* pixels, unsigned int width,
   return true;
 }
 
+// Premultiplied source-over, with the same arithmetic as libwebp's
+// WebPAnimDecoder: each channel becomes src + dst * (256 - src_a) / 256.
 static void blend_rect(unsigned char* dst, size_t dst_stride,
                        const unsigned char* src, size_t src_stride,
                        unsigned int width, unsigned int height) {
@@ -117,17 +121,12 @@ static void blend_rect(unsigned char* dst, size_t dst_stride,
       const unsigned int src_a = src_pixel[3];
       if (src_a == 255u) {
         memcpy(dst_pixel, src_pixel, 4u);
-      } else if (src_a != 0u) {
-        const unsigned int dst_factor_a =
-            (dst_pixel[3] * (256u - src_a)) >> 8u;
-        const unsigned int blend_a = src_a + dst_factor_a;
-        const uint64_t scale = (1ull << 24u) / blend_a;
-        for (unsigned int channel = 0; channel < 3u; ++channel) {
-          const uint64_t unscaled = src_pixel[channel] * src_a
-              + dst_pixel[channel] * dst_factor_a;
-          dst_pixel[channel] = (unsigned char) ((unscaled * scale) >> 24u);
+      } else {
+        const unsigned int scale = 256u - src_a;
+        for (unsigned int channel = 0; channel < 4u; ++channel) {
+          dst_pixel[channel] = (unsigned char) (src_pixel[channel]
+              + ((dst_pixel[channel] * scale) >> 8u));
         }
-        dst_pixel[3] = (unsigned char) blend_a;
       }
     }
   }
@@ -287,8 +286,20 @@ static bool decode_static_image(WEBP* webp, const uint8_t* data, size_t length,
     WTF_OM;
     return false;
   }
-  if (WebPDecodeRGBAInto(data, length, webp->buffer, buffer_size,
-                        features->width * 4) == NULL) {
+  WebPDecoderConfig config;
+  if (!WebPInitDecoderConfig(&config)) {
+    free(webp->buffer);
+    webp->buffer = NULL;
+    return false;
+  }
+  config.output.colorspace = MODE_rgbA;
+  config.output.is_external_memory = 1;
+  config.output.u.RGBA.rgba = webp->buffer;
+  config.output.u.RGBA.stride = features->width * 4;
+  config.output.u.RGBA.size = buffer_size;
+  const VP8StatusCode status = WebPDecode(data, length, &config);
+  WebPFreeDecBuffer(&config.output);
+  if (status != VP8_STATUS_OK) {
     free(webp->buffer);
     webp->buffer = NULL;
     return false;

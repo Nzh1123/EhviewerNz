@@ -65,7 +65,8 @@ typedef struct {
   unsigned char* encoded_data;
   size_t encoded_length;
   WebPDemuxer* demux;
-  // Double-buffered RGBA canvases. libwebp decodes into the back canvas while
+  // Double-buffered premultiplied RGBA canvases, matching glview's blending and
+  // Android bitmaps. libwebp decodes into the back canvas while
   // the GL thread keeps reading the stable current canvas. back_diff bounds the
   // pixels where the two differ; a swap leaves it unchanged, so catching the back
   // canvas up copies only that rectangle.
