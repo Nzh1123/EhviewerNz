@@ -26,6 +26,7 @@
 
 #include "patch_head_input_stream.h"
 #include "image_seek.h"
+#include "image_utils.h"
 #include "../utils.h"
 #include "webp/decode.h"
 #include "webp/demux.h"
@@ -65,9 +66,12 @@ typedef struct {
   size_t encoded_length;
   WebPDemuxer* demux;
   // Double-buffered RGBA canvases. libwebp decodes into the back canvas while
-  // the GL thread keeps reading the stable current canvas.
+  // the GL thread keeps reading the stable current canvas. back_diff bounds the
+  // pixels where the two differ; a swap leaves it unchanged, so catching the back
+  // canvas up copies only that rectangle.
   unsigned char* current_frame_buffer;
   unsigned char* next_frame_buffer;
+  ImageRect back_diff;
   unsigned char* alpha_temp_buffer;
   size_t alpha_temp_buffer_size;
   size_t frame_buffer_size;
@@ -79,11 +83,8 @@ typedef struct {
   unsigned int prepared_frame;
   bool frame_prepared;
   bool prepared_looped;
-  unsigned int dirty_left;
-  unsigned int dirty_top;
-  unsigned int dirty_right;
-  unsigned int dirty_bottom;
-  bool dirty_pending;
+  // Changed since the last GL upload. Guarded by frame_buffer_mutex.
+  ImageRect dirty;
   unsigned char* upload_buffer;
   size_t upload_buffer_size;
 } WEBP;
