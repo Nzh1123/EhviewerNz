@@ -24,9 +24,12 @@ add_subdirectory(libwebp)
 add_subdirectory(image)
 
 # android-gif-drawable ships optimized native code even when consumed by a
-# debuggable application. Keep the experimental animated WebP backend equally
-# optimized; the CMake Debug default otherwise leaves libwebp at -O0.
+# debuggable application. Keep the animated WebP and GIF backends equally
+# optimized; the CMake Debug default otherwise leaves libwebp and giflib at -O0.
+# GIF frames are decompressed as they are played, so giflib's LZW decoder runs
+# on every frame.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_options(libwebp PRIVATE -O3 -DNDEBUG)
+    target_compile_options(giflib PRIVATE -O3 -DNDEBUG)
     target_compile_options(image PRIVATE -O3 -DNDEBUG)
 endif()
