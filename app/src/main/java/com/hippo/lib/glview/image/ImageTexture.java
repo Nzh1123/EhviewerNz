@@ -699,7 +699,9 @@ public class ImageTexture implements Texture, Animatable {
     private static final int TILE_SMALL = 0;
     private static final int TILE_LARGE = 1;
     private static final int TILE_DIRECT = 2;
-    private static final int DIRECT_TEXTURE_MAX_SIZE = 4096;
+    // Until a GL context reports its limit; every OpenGL ES 2 device we target supports this.
+    private static final int DEFAULT_DIRECT_TEXTURE_MAX_SIZE = 4096;
+    private static volatile int sDirectTextureMaxSize = DEFAULT_DIRECT_TEXTURE_MAX_SIZE;
     private static final int SMALL_CONTENT_SIZE = 254;
     private static final int SMALL_BORDER_SIZE = 1;
     private static final int SMALL_TILE_SIZE = SMALL_CONTENT_SIZE + 2 * SMALL_BORDER_SIZE;
@@ -793,8 +795,9 @@ public class ImageTexture implements Texture, Animatable {
         mPlaybackFrameStart = SystemClock.uptimeMillis();
         ArrayList<Tile> list = new ArrayList<>();
 
+        int directMaxSize = sDirectTextureMaxSize;
         if (mControllableAnimation && image.canUseDirectTexture() &&
-                width <= DIRECT_TEXTURE_MAX_SIZE && height <= DIRECT_TEXTURE_MAX_SIZE) {
+                width <= directMaxSize && height <= directMaxSize) {
             Tile tile = new Tile();
             tile.offsetX = 0;
             tile.offsetY = 0;
@@ -859,6 +862,15 @@ public class ImageTexture implements Texture, Animatable {
         }
 
         mTiles = list.toArray(new Tile[list.size()]);
+    }
+
+    /**
+     * Records the GL_MAX_TEXTURE_SIZE of the current context. An animation that fits is
+     * uploaded as one texture; a larger one falls back to tiles, which re-copy every tile
+     * through a staging buffer on each frame.
+     */
+    public static void setMaxTextureSize(int size) {
+        if (size > 0) sDirectTextureMaxSize = size;
     }
 
     private static Tile obtainSmallTile() {

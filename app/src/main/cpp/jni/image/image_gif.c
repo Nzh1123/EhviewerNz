@@ -347,13 +347,13 @@ void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, boo
       env, patch_head_input_stream, &length);
   close_patch_head_input_stream(env, patch_head_input_stream);
   destroy_patch_head_input_stream(env, &patch_head_input_stream);
+  (void) partially;
   if (data == NULL) return NULL;
-  return GIF_decode_buffer(data, length, partially);
+  return GIF_decode_buffer(data, length, false);
 }
 
-void* GIF_decode_buffer(unsigned char* data, size_t length, bool partially)
+void* GIF_decode_buffer(unsigned char* data, size_t length, bool animated_only)
 {
-  (void) partially;
   if (data == NULL) return NULL;
   GIF* gif = (GIF*) calloc(1, sizeof(GIF));
   if (gif == NULL) {
@@ -386,6 +386,10 @@ void* GIF_decode_buffer(unsigned char* data, size_t length, bool partially)
 
   if (!scan_frames(gif) || gif->frame_count == 0) {
     LOGE(MSG("No GIF frame"));
+    GIF_recycle(NULL, gif);
+    return NULL;
+  }
+  if (animated_only && gif->frame_count < 2) {
     GIF_recycle(NULL, gif);
     return NULL;
   }

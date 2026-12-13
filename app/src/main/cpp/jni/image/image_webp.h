@@ -91,8 +91,10 @@ typedef struct {
 
 void* WEBP_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream,
                   bool partially, int sample_size);
-// Takes ownership of data, which an animation keeps for per-frame decoding.
-void* WEBP_decode_buffer(unsigned char* data, size_t length, int sample_size);
+// Takes ownership of data, which an animation keeps for per-frame decoding. With
+// animated_only, a still image is rejected without being decoded.
+void* WEBP_decode_buffer(unsigned char* data, size_t length, int sample_size,
+                         bool animated_only);
 bool WEBP_complete(JNIEnv* env, WEBP* webp);
 bool WEBP_is_completed(WEBP* webp);
 void* WEBP_get_pixels(WEBP* webp);

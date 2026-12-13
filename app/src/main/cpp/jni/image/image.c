@@ -139,7 +139,7 @@ void *decode(JNIEnv *env, InputStream *stream, bool partially, int sample_size,
     }
 }
 
-void *decode_buffer(unsigned char *data, size_t length, bool partially, int sample_size,
+void *decode_buffer(unsigned char *data, size_t length, int sample_size, bool animated_only,
                     int *format) {
     *format = IMAGE_FORMAT_UNKNOWN;
     if (data == NULL) return NULL;
@@ -147,13 +147,13 @@ void *decode_buffer(unsigned char *data, size_t length, bool partially, int samp
 #ifdef IMAGE_SUPPORT_GIF
         if (data[0] == IMAGE_GIF_MAGIC_NUMBER_0 && data[1] == IMAGE_GIF_MAGIC_NUMBER_1) {
             *format = IMAGE_FORMAT_GIF;
-            return GIF_decode_buffer(data, length, partially);
+            return GIF_decode_buffer(data, length, animated_only);
         }
 #endif
 #ifdef IMAGE_SUPPORT_WEBP
         if (data[0] == IMAGE_WEBP_MAGIC_NUMBER_0 && data[1] == IMAGE_WEBP_MAGIC_NUMBER_1) {
             *format = IMAGE_FORMAT_WEBP;
-            return WEBP_decode_buffer(data, length, sample_size);
+            return WEBP_decode_buffer(data, length, sample_size, animated_only);
         }
 #endif
     }
@@ -162,7 +162,7 @@ void *decode_buffer(unsigned char *data, size_t length, bool partially, int samp
     return NULL;
 }
 
-void *decode_fd(int fd, bool partially, int sample_size, int *format) {
+void *decode_fd(int fd, int sample_size, int *format) {
     *format = IMAGE_FORMAT_UNKNOWN;
     size_t length = 0;
     unsigned char *data = image_read_fd(fd, &length);
@@ -170,7 +170,7 @@ void *decode_fd(int fd, bool partially, int sample_size, int *format) {
         LOGE(MSG("Can't read the image file"));
         return NULL;
     }
-    return decode_buffer(data, length, partially, sample_size, format);
+    return decode_buffer(data, length, sample_size, true, format);
 }
 
 void *create(unsigned int width, unsigned int height, const void *data) {

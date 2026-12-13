@@ -44,6 +44,7 @@ import com.hippo.lib.glview.glrenderer.GLCanvas;
 import com.hippo.lib.glview.glrenderer.GLES11Canvas;
 import com.hippo.lib.glview.glrenderer.GLES20Canvas;
 import com.hippo.lib.glview.glrenderer.UploadedTexture;
+import com.hippo.lib.glview.image.ImageTexture;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.util.ReadingRefreshRate;
 import com.hippo.lib.glview.util.ApiHelper;
@@ -621,6 +622,9 @@ public class GLRootView extends GLSurfaceView
                 mGL = gl;
                 mCanvas = mEGLContextClientVersion == 2 ? new GLES20Canvas() : new GLES11Canvas(gl);
                 BasicTexture.invalidateAllTextures();
+                int[] maxTextureSize = new int[1];
+                gl.glGetIntegerv(GL10.GL_MAX_TEXTURE_SIZE, maxTextureSize, 0);
+                ImageTexture.setMaxTextureSize(maxTextureSize[0]);
             } finally {
                 mRenderLock.unlock();
             }

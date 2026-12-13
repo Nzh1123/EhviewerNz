@@ -107,11 +107,10 @@ Java_com_hippo_lib_image_Image1_nativeDecode(JNIEnv* env,
 JNIEXPORT jobject JNICALL
 Java_com_hippo_lib_image_Image1_nativeDecodeFd(JNIEnv* env,
                                                jclass clazz, jint fd,
-                                               jboolean partially,
                                                jint sample_size)
 {
   int format;
-  void* image = decode_fd(fd, partially, sample_size, &format);
+  void* image = decode_fd(fd, sample_size, &format);
   if (image == NULL) {
     return NULL;
   }

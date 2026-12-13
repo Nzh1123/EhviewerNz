@@ -386,13 +386,15 @@ void* WEBP_decode(JNIEnv* env, PatchHeadInputStream* stream, bool partially,
   destroy_patch_head_input_stream(env, &stream);
   (void) partially;
   if (data == NULL) return NULL;
-  return WEBP_decode_buffer(data, length, sample_size);
+  return WEBP_decode_buffer(data, length, sample_size, false);
 }
 
-void* WEBP_decode_buffer(unsigned char* data, size_t length, int sample_size) {
+void* WEBP_decode_buffer(unsigned char* data, size_t length, int sample_size,
+                         bool animated_only) {
   if (data == NULL) return NULL;
   WebPBitstreamFeatures features;
-  if (WebPGetFeatures(data, length, &features) != VP8_STATUS_OK) {
+  if (WebPGetFeatures(data, length, &features) != VP8_STATUS_OK
+      || (animated_only && !features.has_animation)) {
     free(data);
     return NULL;
   }

@@ -453,6 +453,9 @@ class Image private constructor(
     companion object {
         const val ANIMATED_WEBP_MODE_SYSTEM = -1
         const val ANIMATED_WEBP_MODE_DEFAULT = 0
+        // Half-size canvases: a quarter of the compositing, upload and memory. libwebp still
+        // decodes each frame at full size before scaling, so decode time barely changes; a
+        // decode-bound page that keeps stalling moves on to ANIMATED_WEBP_MODE_SYSTEM.
         const val ANIMATED_WEBP_MODE_SAMPLE_2 = 2
 
         var screenWidth: Int = 0
@@ -502,7 +505,8 @@ class Image private constructor(
 
         /**
          * Reads through a duplicate descriptor so native code can pread() the whole file at
-         * once. Streams that cannot be duplicated keep using the InputStream path.
+         * once. A stream whose descriptor cannot be duplicated, or whose duplicate does not
+         * expose its number (Robolectric's, for one), keeps using the InputStream path.
          */
         private fun decodeNative(source: FileInputStream, sampleSize: Int): Image1? {
             val duplicate = try {
@@ -510,8 +514,13 @@ class Image private constructor(
             } catch (_: IOException) {
                 null
             }
-            if (duplicate != null) {
-                return duplicate.use { Image1.decodeFd(it.fd, sampleSize) }
+            duplicate?.use {
+                val fd = try {
+                    it.fd
+                } catch (_: RuntimeException) {
+                    -1
+                }
+                if (fd >= 0) return Image1.decodeFd(fd, sampleSize)
             }
             source.channel.position(0)
             return Image1.decode(source, false, sampleSize)

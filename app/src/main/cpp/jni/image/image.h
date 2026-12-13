@@ -50,11 +50,14 @@
 
 void* decode(JNIEnv* env, InputStream* stream, bool partially, int sample_size,
              int* format);
-// GIF and WebP only. Takes ownership of data.
-void* decode_buffer(unsigned char* data, size_t length, bool partially, int sample_size,
+// GIF and WebP only. Takes ownership of data. With animated_only, a single-frame image is
+// rejected (NULL) before its canvases are allocated.
+void* decode_buffer(unsigned char* data, size_t length, int sample_size, bool animated_only,
                     int* format);
-// GIF and WebP only. Reads the whole file with pread() instead of one JNI call per chunk.
-void* decode_fd(int fd, bool partially, int sample_size, int* format);
+// Animated GIF and WebP only; NULL for anything else, single-frame images included, which
+// the platform decoder handles within its memory budget. Reads the whole file with pread()
+// instead of one JNI call per chunk.
+void* decode_fd(int fd, int sample_size, int* format);
 void* create(unsigned int width, unsigned int height, const void* data);
 bool complete(JNIEnv* env, void* image, int format);
 bool is_completed(void* image, int format);

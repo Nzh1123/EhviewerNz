@@ -111,8 +111,9 @@ typedef struct
 } GIF;
 
 void* GIF_decode(JNIEnv* env, PatchHeadInputStream* patch_head_input_stream, bool partially);
-// Takes ownership of data.
-void* GIF_decode_buffer(unsigned char* data, size_t length, bool partially);
+// Takes ownership of data. With animated_only, a single-frame GIF is rejected right after
+// the structure scan, before any canvas is allocated.
+void* GIF_decode_buffer(unsigned char* data, size_t length, bool animated_only);
 bool GIF_complete(JNIEnv* env, GIF* gif);
 bool GIF_is_completed(GIF* gif);
 void* GIF_get_pixels(GIF* gif);
