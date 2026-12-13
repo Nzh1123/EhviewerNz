@@ -113,20 +113,27 @@ static bool rect_is_opaque(const unsigned char* pixels, unsigned int width,
 static void blend_rect(unsigned char* dst, size_t dst_stride,
                        const unsigned char* src, size_t src_stride,
                        unsigned int width, unsigned int height) {
+  const uint32_t mask = 0x00ff00ffu;
   for (unsigned int y = 0; y < height; ++y) {
     unsigned char* dst_pixel = dst + y * dst_stride;
     const unsigned char* src_pixel = src + y * src_stride;
     for (unsigned int x = 0; x < width;
          ++x, dst_pixel += 4u, src_pixel += 4u) {
-      const unsigned int src_a = src_pixel[3];
+      const uint32_t src_a = src_pixel[3];
       if (src_a == 255u) {
         memcpy(dst_pixel, src_pixel, 4u);
-      } else {
-        const unsigned int scale = 256u - src_a;
-        for (unsigned int channel = 0; channel < 4u; ++channel) {
-          dst_pixel[channel] = (unsigned char) (src_pixel[channel]
-              + ((dst_pixel[channel] * scale) >> 8u));
-        }
+      } else if (src_a != 0u) {
+        // A premultiplied pixel with zero alpha is all zero and leaves dst as is.
+        // Otherwise scale the four channels pairwise in two multiplications.
+        uint32_t s;
+        uint32_t d;
+        memcpy(&s, src_pixel, 4u);
+        memcpy(&d, dst_pixel, 4u);
+        const uint32_t scale = 256u - src_a;
+        const uint32_t rb = ((d & mask) * scale) >> 8u;
+        const uint32_t ag = ((d >> 8u) & mask) * scale;
+        d = s + ((rb & mask) | (ag & ~mask));
+        memcpy(dst_pixel, &d, 4u);
       }
     }
   }
