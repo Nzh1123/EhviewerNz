@@ -718,10 +718,17 @@ public class ImageTexture implements Texture, Animatable {
     private static Tile sLargeFreeTileHead = null;
 
     static {
+        // Frames must be decoded before their presentation deadline. A priority at or below
+        // THREAD_PRIORITY_BACKGROUND also moves the thread into the background scheduling
+        // group, which commonly confines it to little cores and drops frames on screen.
         sThreadExecutor = new InfiniteThreadExecutor(10 * 1000, new LinkedList<Runnable>(),
-                new PriorityThreadFactory("ImageTexture$AnimateTask", Process.THREAD_PRIORITY_BACKGROUND));
+                new PriorityThreadFactory("ImageTexture$AnimateTask", Process.THREAD_PRIORITY_DEFAULT));
         sPVLock = new PVLock(3);
     }
+
+    // A late frame shortens the next one by at most this fraction of its delay, so small
+    // scheduling overshoots do not accumulate while a long stall never causes a burst.
+    private static final float MAX_CARRIED_LATENESS = 0.5f;
 
     private final ImageWrapper mImage;
     private final Tile[] mTiles;  // Can be modified in different threads.
@@ -949,8 +956,10 @@ public class ImageTexture implements Texture, Animatable {
         if (!mControllableAnimation) return 0;
         synchronized (mPlaybackLock) {
             updateElapsedLocked();
+            // An overdue frame is still on screen: report its end, not a future position.
+            float elapsed = Math.min(mPlaybackFrameElapsed, mPlaybackFrameDelay);
             return Math.min(mPlaybackDuration,
-                    mPlaybackFramePosition + Math.round(mPlaybackFrameElapsed));
+                    mPlaybackFramePosition + Math.round(elapsed));
         }
     }
 
@@ -1046,13 +1055,21 @@ public class ImageTexture implements Texture, Animatable {
         if (suppressed) resetStallSamples();
     }
 
+    // Elapsed playback time is not clamped to the frame delay: the overshoot past the
+    // deadline is carried into the next frame so that presentation follows the timeline.
     private void updateElapsedLocked() {
         long now = SystemClock.uptimeMillis();
         if (mPlaybackPlaying && mRunning.get() && mPendingSeek < 0) {
-            mPlaybackFrameElapsed = Math.min(mPlaybackFrameDelay,
-                    mPlaybackFrameElapsed + (now - mPlaybackFrameStart) * mPlaybackSpeed);
+            mPlaybackFrameElapsed += (now - mPlaybackFrameStart) * mPlaybackSpeed;
         }
         mPlaybackFrameStart = now;
+    }
+
+    /** Lateness of the frame being replaced, bounded relative to the frame that follows. */
+    static float carriedLateness(float elapsed, int previousDelay, int nextDelay) {
+        float lateness = elapsed - previousDelay;
+        if (!(lateness > 0f) || nextDelay <= 0) return 0f;
+        return Math.min(lateness, nextDelay * MAX_CARRIED_LATENESS);
     }
 
     private static boolean containsFramePosition(int position, int frameStart, int frameDelay) {
@@ -1627,12 +1644,20 @@ public class ImageTexture implements Texture, Animatable {
                     break;
                 }
                 synchronized (mPlaybackLock) {
+                    float carried = 0f;
+                    if (seekPosition < 0 && mPendingSeek < 0) {
+                        // Time past the old frame's deadline (wake-up latency, presenting)
+                        // counts toward the new frame instead of slowing the timeline.
+                        updateElapsedLocked();
+                        carried = carriedLateness(mPlaybackFrameElapsed,
+                                mPlaybackFrameDelay, frameDelay);
+                    }
                     mPlaybackFramePrepared = false;
                     mPlaybackFramePosition = framePosition;
                     mPlaybackFrameDelay = frameDelay;
                     // Progress frames are visible immediately. Only a frame
                     // containing the latest target acknowledges that request.
-                    mPlaybackFrameElapsed = 0f;
+                    mPlaybackFrameElapsed = carried;
                     if (seekPosition >= 0 && mPendingSeek >= 0
                             && containsFramePosition(mPendingSeek, framePosition, frameDelay)) {
                         mPlaybackFrameElapsed = mPendingSeek - framePosition;

@@ -225,6 +225,14 @@ public class ImageTexturePlaybackTest {
         assertEquals(9, image.seekCalls.get());
     }
 
+    @Test public void lateFramesCarryTheirOvershootIntoTheNextFrame() {
+        assertEquals(3f, ImageTexture.carriedLateness(103f, 100, 100), 0f);
+        assertEquals(0f, ImageTexture.carriedLateness(90f, 100, 100), 0f);
+        // A long stall shortens the next frame by at most half, never into a burst.
+        assertEquals(20f, ImageTexture.carriedLateness(500f, 100, 40), 0f);
+        assertEquals(0f, ImageTexture.carriedLateness(Float.NaN, 100, 40), 0f);
+    }
+
     private boolean workerIdle() {
         synchronized (image) {
             return ReflectionHelpers.getField(texture, "mAnimateRunnable") == null;
