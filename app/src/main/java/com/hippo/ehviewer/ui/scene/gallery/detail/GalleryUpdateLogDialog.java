@@ -371,7 +371,12 @@ final class GalleryUpdateLogDialog {
             count.setVisibility(View.VISIBLE);
             if (indexes.length == 0) numbers.setText(R.string.gallery_update_log_none);
             else numbers.setText(GalleryUpdateRecord.formatPages(indexes));
-            count.setText(sign + indexes.length);
+            setCount(indexes.length);
+        }
+
+        /** A known zero count is left blank (the card keeps its height); an unknown one shows "—". */
+        private void setCount(int pages) {
+            count.setText(pages > 0 ? sign + pages : "");
         }
 
         void bindAdditions(GalleryUpdateRecord record) {
@@ -406,7 +411,16 @@ final class GalleryUpdateLogDialog {
             }
             title.setText(heading);
             numbers.setText(lines);
-            count.setVisibility(View.GONE);
+            if (singleSource) {
+                // One source is one comparison: its count is the deletion count, like bind().
+                var source = record.sourceDeletions.get(0);
+                if (source.complete()) setCount(source.pages().length);
+                else count.setText(sign + "—");
+                count.setVisibility(View.VISIBLE);
+            } else {
+                // Counts of different sources are separate comparisons and are not summed.
+                count.setVisibility(View.GONE);
+            }
         }
 
         private static String deletionSource(long gid, int comparisonPages) {

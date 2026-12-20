@@ -199,7 +199,7 @@ public class GalleryUpdateLogDialogTest {
         assertFalse(cancel.isShown());
         assertFalse(spinner.isShown());
         assertEquals(loadingHeight, root.getMeasuredHeight());
-        assertNotNull(findText(root, "+0"));
+        assertNull(findText(root, "+0"));
         assertNotNull(findText(root, "-2"));
         assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_deleted) + "\u2003100[p100]"));
         assertNotNull(findText(root, "p1–2"));
@@ -255,6 +255,35 @@ public class GalleryUpdateLogDialogTest {
         assertTrue(read.isEnabled());
         read.performClick();
         assertEquals(1, reads.get());
+        log.dismiss();
+        activity.finish();
+    }
+
+    @Test @Config(qualifiers = "zh-rCN")
+    public void singleSourceDeletionShowsItsCount() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.AppTheme);
+        GalleryUpdateRecord record = record(true, true, new int[]{8}, List.of(
+                new GalleryUpdateRecord.SourceDeletion(100, 1159, 100, true, true, new int[]{4})), true, true);
+        AlertDialog log = GalleryUpdateLogDialog.show(activity, record, () -> {}, () -> {}, () -> {});
+        View decor = log.getWindow().getDecorView();
+        assertNotNull(findText(decor, "-1"));
+        assertNotNull(findText(decor, "p5"));
+        log.dismiss();
+        var preview = new GalleryUpdateLogDialog.Preview(activity, 200, () -> {}, () -> {}, () -> {}, () -> {});
+        preview.ready(record, "2026-11-26");
+        assertNotNull(findText(preview.dialog.getWindow().getDecorView(), "-1"));
+        preview.dialog.dismiss();
+        GalleryUpdateRecord unknown = record(true, true, new int[]{8}, List.of(
+                new GalleryUpdateRecord.SourceDeletion(100, 1159, -1, true, false, new int[0])), true, true);
+        log = GalleryUpdateLogDialog.show(activity, unknown, () -> {}, () -> {}, () -> {});
+        assertNotNull(findText(log.getWindow().getDecorView(), "-—"));
+        log.dismiss();
+        GalleryUpdateRecord none = record(true, true, new int[0], List.of(
+                new GalleryUpdateRecord.SourceDeletion(100, 1159, 100, true, true, new int[0])), true, true);
+        log = GalleryUpdateLogDialog.show(activity, none, () -> {}, () -> {}, () -> {});
+        assertNull(findText(log.getWindow().getDecorView(), "-0"));
+        assertNull(findText(log.getWindow().getDecorView(), "+0"));
         log.dismiss();
         activity.finish();
     }
