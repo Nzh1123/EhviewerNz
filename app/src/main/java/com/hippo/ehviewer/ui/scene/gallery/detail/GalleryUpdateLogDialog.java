@@ -399,28 +399,26 @@ final class GalleryUpdateLogDialog {
             }
             boolean singleSource = record.sourceDeletions.size() == 1;
             StringBuilder lines = new StringBuilder();
+            int total = 0;
+            boolean allComplete = true;
             for (var source : record.sourceDeletions) {
                 if (lines.length() > 0) lines.append('\n');
                 String sourceLabel = deletionSource(source.gid(), source.comparisonPages());
                 if (singleSource) heading += "\u2003" + sourceLabel;
                 else lines.append(sourceLabel).append(':');
                 int[] pages = source.pages();
+                total += pages.length;
+                allComplete &= source.complete();
                 if (!source.complete()) lines.append(context.getString(R.string.gallery_update_history_incomplete));
                 else if (pages.length == 0) lines.append(context.getString(R.string.gallery_update_log_none));
                 else lines.append(GalleryUpdateRecord.formatPages(pages));
             }
             title.setText(heading);
             numbers.setText(lines);
-            if (singleSource) {
-                // One source is one comparison: its count is the deletion count, like bind().
-                var source = record.sourceDeletions.get(0);
-                if (source.complete()) setCount(source.pages().length);
-                else count.setText(sign + "—");
-                count.setVisibility(View.VISIBLE);
-            } else {
-                // Counts of different sources are separate comparisons and are not summed.
-                count.setVisibility(View.GONE);
-            }
+            // The count is the sum over all sources; one unfinished comparison leaves it unknown.
+            count.setVisibility(View.VISIBLE);
+            if (allComplete) setCount(total);
+            else count.setText(sign + "—");
         }
 
         private static String deletionSource(long gid, int comparisonPages) {

@@ -229,7 +229,32 @@ public class GalleryUpdateLogDialogTest {
         preview.dialog.dismiss();
         AlertDialog log = GalleryUpdateLogDialog.show(activity, record, () -> fail("Cannot read"), () -> {}, () -> {});
         assertNotNull(findText(log.getWindow().getDecorView(), rows));
+        // One source is unfinished, so the summed count is unknown.
+        assertNotNull(findText(log.getWindow().getDecorView(), "-—"));
         assertFalse(log.findViewById(R.id.gallery_update_log_read_action).isEnabled());
+        log.dismiss();
+        activity.finish();
+    }
+
+    @Test public void multipleSourceDeletionsShowSummedCount() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.AppTheme);
+        GalleryUpdateRecord record = record(true, true, new int[0], List.of(
+                new GalleryUpdateRecord.SourceDeletion(100, 4, 3, true, true, new int[]{0, 2, 3}),
+                new GalleryUpdateRecord.SourceDeletion(90, 3, 3, false, true, new int[]{1}),
+                new GalleryUpdateRecord.SourceDeletion(80, 3, 3, false, true, new int[0])), true);
+        AlertDialog log = GalleryUpdateLogDialog.show(activity, record, () -> {}, () -> {}, () -> {});
+        assertNotNull(findText(log.getWindow().getDecorView(), "-4"));
+        log.dismiss();
+        var preview = new GalleryUpdateLogDialog.Preview(activity, 200, () -> {}, () -> {}, () -> {}, () -> {});
+        preview.ready(record, "2026-11-26");
+        assertNotNull(findText(preview.dialog.getWindow().getDecorView(), "-4"));
+        preview.dialog.dismiss();
+        GalleryUpdateRecord none = record(true, true, new int[0], List.of(
+                new GalleryUpdateRecord.SourceDeletion(100, 4, 3, true, true, new int[0]),
+                new GalleryUpdateRecord.SourceDeletion(90, 3, 3, false, true, new int[0])), true);
+        log = GalleryUpdateLogDialog.show(activity, none, () -> {}, () -> {}, () -> {});
+        assertNull(findText(log.getWindow().getDecorView(), "-0"));
         log.dismiss();
         activity.finish();
     }
