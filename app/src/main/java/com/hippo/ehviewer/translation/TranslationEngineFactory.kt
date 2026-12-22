@@ -16,11 +16,11 @@ object TranslationEngineFactory {
                retainNativeModels: () -> Boolean = { false },
                onRecognized: suspend (List<TextLine>) -> Unit = {},
                resolvedOptions: () -> TranslationOptions = { options },
-               rightToLeftGallery: Boolean = false): ResumablePipeline {
+               rightToLeftGallery: Boolean = false,
+               ppModels: PpOcrModels = PpOcrModels(context)): ResumablePipeline {
         val configured = options.engineConfig()
         // API pages may overlap network requests, but OCR must leave CPU for the reader.
         val config = configured.copy(ocr = configured.ocr.copy(concurrency = configured.ocr.concurrency.coerceIn(1, 4)))
-        val ppModels = PpOcrModels(context)
         val alphabet by lazy { context.assets.open("models/alphabet-all-v5.txt").bufferedReader().use { it.readLines() } }
         val batchSize = translationBatchSize(options)
         val sourceSeparator = TranslationLanguages.lineSeparator(options.source)

@@ -69,6 +69,8 @@ internal class GalleryTranslationSession(
         }
     }
     private val models = TranslationModels(context)
+    // Verified once per session like the models above, not once per engine.
+    private val ppModels by lazy { PpOcrModels(context) }
     private val memoryPolicy = NativeMemoryPolicy(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val states = TranslationPageStates()
@@ -517,6 +519,7 @@ internal class GalleryTranslationSession(
                                         resolvedOptions = { resolvedOptions(options) },
                                         // Translated releases keep the panel order of the Japanese original.
                                         rightToLeftGallery = galleryInfo?.category in setOf(EhConfig.DOUJINSHI, EhConfig.MANGA),
+                                        ppModels = ppModels,
                                         onRecognized = if (options.source == TranslationLanguages.AUTO_SOURCE) { lines ->
                                             identifySourceLanguage(options, lines.map { it.text },
                                                 checkNotNull(currentCoroutineContext()[TranslationPageRequest]), epoch)

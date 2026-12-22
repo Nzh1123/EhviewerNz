@@ -39,6 +39,7 @@ class TranslationModels internal constructor(private val context: Context, manif
     internal val downloadUrl: String get() = manifest.getJSONObject("bundle").getString("url")
     private data class Stamp(val size: Long, val modified: FileTime, val key: Any?)
     private var verifiedStamps: List<Stamp>? = null
+    private var verifiedReferences: Map<String, ImageModelReferences.Reference>? = null
     private val references = ImageModelReferences(context, directoryName)
     enum class ImportMode { COPY, REFERENCE }
     fun hasReferences(): Boolean = references.all().isNotEmpty()
@@ -303,12 +304,18 @@ class TranslationModels internal constructor(private val context: Context, manif
         return requireNotNull(ModelSet.resolve(paths)).copy(sources = sources)
     }
 
+    /** External files are hashed once per session too. Every later use still compares their size
+     * and modification time with the import, so a replaced file is refused or needs a new import. */
     internal suspend fun verifiedSources(): Map<String, ModelFile> {
         val external = references.all()
         if (external.isEmpty()) return verifiedFiles().mapValues { ModelFile.local(it.value) }
+        val known = external == verifiedReferences
+        for (entry in files) openReference(entry, external.getValue(entry.name)).use {
+            if (!known) verifyExternal(it, entry) { }
+        }
+        verifiedReferences = external
         return files.associate { entry ->
             val reference = external.getValue(entry.name)
-            openReference(entry, reference).use { verifyExternal(it, entry) { } }
             entry.name to ModelFile.external { openReference(entry, reference) }
         }
     }

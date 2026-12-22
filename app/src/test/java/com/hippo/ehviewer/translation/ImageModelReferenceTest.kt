@@ -46,6 +46,7 @@ class ImageModelReferenceTest {
             val streams = mutableMapOf<FileDescriptor, FileInputStream>()
             var nonSeekable = false
             var mappingSupported = true
+            var bytesRead = 0L
             @JvmStatic @Implementation fun fstat(fd: FileDescriptor): StructStat = ShadowLinux().stat(sources.getValue(fd).path)
             @JvmStatic @Implementation fun lseek(fd: FileDescriptor, offset: Long, whence: Int): Long {
                 if (nonSeekable) throw ErrnoException("lseek", OsConstants.ESPIPE)
@@ -54,7 +55,7 @@ class ImageModelReferenceTest {
                 return offset
             }
             @JvmStatic @Implementation fun read(fd: FileDescriptor, data: ByteArray, offset: Int, count: Int): Int =
-                streams.getValue(fd).read(data, offset, count).coerceAtLeast(0)
+                streams.getValue(fd).read(data, offset, count).coerceAtLeast(0).also { bytesRead += it }
             @JvmStatic @Implementation fun mmap(address: Long, count: Long, prot: Int, flags: Int, fd: FileDescriptor, offset: Long): Long {
                 if (!mappingSupported) throw ErrnoException("mmap", OsConstants.ENODEV)
                 return 1L
@@ -194,6 +195,26 @@ class ImageModelReferenceTest {
         val file = sourceFiles.values.first(); val modified = file.lastModified()
         file.writeText("x".repeat(file.length().toInt())); file.setLastModified(modified)
         rejected { store.verified() }
+    }
+
+    @Test fun oneSessionHashesUnchangedSourcesOnceAndStillNoticesReplacements() = runBlocking<Unit> {
+        val store = store()
+        store.import(uris, TranslationModels.ImportMode.REFERENCE) { _, _, _ -> }
+        store.verified()
+        ReferenceOs.bytesRead = 0
+        store.verified()
+        assertEquals("Reloading the engine must not read the weights again", 0L, ReferenceOs.bytesRead)
+        store().verified()
+        assertEquals("A new session verifies the whole set", store.totalBytes, ReferenceOs.bytesRead)
+        val file = sourceFiles.values.first(); val modified = file.lastModified(); val content = file.readText()
+        file.writeText("x".repeat(file.length().toInt())); file.setLastModified(modified + 3000)
+        rejected { store.verified() }
+        // Importing the restored source again replaces the reference, which has to be hashed anew.
+        file.writeText(content); file.setLastModified(modified + 6000)
+        store.import(uris, TranslationModels.ImportMode.REFERENCE) { _, _, _ -> }
+        ReferenceOs.bytesRead = 0
+        store.verified()
+        assertEquals(store.totalBytes, ReferenceOs.bytesRead)
     }
 
     @Test fun unsupportedDescriptorAndExecutableComponentsCannotPublishReferences() = runBlocking<Unit> {
