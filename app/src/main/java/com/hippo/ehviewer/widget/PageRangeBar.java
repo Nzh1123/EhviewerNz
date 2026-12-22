@@ -3,22 +3,22 @@ package com.hippo.ehviewer.widget;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewGroup;
 import androidx.annotation.Nullable;
-import androidx.appcompat.content.res.AppCompatResources;
 import com.hippo.android.resource.AttrResources;
-import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.download.GalleryPageRange;
 import java.util.List;
 
-/** Shows where the pages of an edited range and the reading progress are within the gallery. */
-public final class PageRangeBar extends View {
+/**
+ * Shows where the pages of an edited range and the reading progress are within the gallery. The
+ * only child, if visible, is placed above the page which is being read.
+ */
+public final class PageRangeBar extends ViewGroup {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float dp = getResources().getDisplayMetrics().density;
     private final int trackColor, keptColor, addedColor, removedColor, textColor, tickColor;
-    private final Drawable readingIcon;
     private int total = 1;
     /** One-based, or 0 when the gallery has not been read. */
     private int readingPage;
@@ -33,8 +33,7 @@ public final class PageRangeBar extends View {
         trackColor = tickColor & 0xffffff | 0x1f000000;
         keptColor = tickColor & 0xffffff | 0x73000000;
         paint.setTextSize(12 * getResources().getDisplayMetrics().scaledDensity);
-        readingIcon = AppCompatResources.getDrawable(context, R.drawable.v_book_open_x16).mutate();
-        readingIcon.setTint(addedColor);
+        setWillNotDraw(false);
     }
 
     public void setGallery(int total, int readingPage) {
@@ -51,17 +50,31 @@ public final class PageRangeBar extends View {
 
     private float textHeight() { return paint.descent() - paint.ascent(); }
 
-    private float markerHeight() {
-        return readingPage > 0 ? Math.max(readingIcon.getIntrinsicHeight(), textHeight()) + 4 * dp : 0;
-    }
+    private boolean isReading() { return readingPage > 0 && getChildAt(0).getVisibility() != GONE; }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int height = (int) Math.ceil(markerHeight() + 12 * dp + textHeight());
-        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), widthSpec), resolveSize(height, heightSpec));
+        int width = getDefaultSize(getSuggestedMinimumWidth(), widthSpec), markerHeight = 0;
+        if (isReading()) {
+            getChildAt(0).measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            markerHeight = getChildAt(0).getMeasuredHeight();
+        }
+        int height = markerHeight + (int) Math.ceil(12 * dp + textHeight());
+        setMeasuredDimension(width, resolveSize(height, heightSpec));
     }
 
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        if (!isReading()) return;
+        View marker = getChildAt(0);
+        int width = marker.getMeasuredWidth();
+        int left = Math.max(0, Math.min(Math.round(readingCenter() - width / 2f), getWidth() - width));
+        marker.layout(left, 0, left + width, marker.getMeasuredHeight());
+    }
+
+    private float readingCenter() { return getWidth() * (readingPage - 0.5f) / total; }
+
     @Override protected void onDraw(Canvas canvas) {
-        float width = getWidth(), top = markerHeight(), bottom = top + 10 * dp;
+        float width = getWidth(), top = isReading() ? getChildAt(0).getHeight() : 0, bottom = top + 10 * dp;
         paint.setColor(trackColor);
         canvas.drawRect(0, top, width, bottom, paint);
         for (GalleryPageRange.Part part : parts) {
@@ -77,22 +90,9 @@ public final class PageRangeBar extends View {
         canvas.drawText("1", 0, baseline, paint);
         String last = Integer.toString(total);
         canvas.drawText(last, width - paint.measureText(last), baseline, paint);
-        if (readingPage > 0) drawReadingPage(canvas, width, top, bottom);
-    }
-
-    private void drawReadingPage(Canvas canvas, float width, float top, float bottom) {
-        float center = width * (readingPage - 0.5f) / total;
+        if (!isReading()) return;
         paint.setColor(tickColor);
-        float tick = Math.max(0, Math.min(center - dp, width - 2 * dp));
-        canvas.drawRect(tick, top - 3 * dp, tick + 2 * dp, bottom, paint);
-        String page = Integer.toString(readingPage);
-        int icon = readingIcon.getIntrinsicWidth();
-        float content = icon + 4 * dp + paint.measureText(page), middle = (top - 4 * dp) / 2;
-        int left = Math.round(Math.max(0, Math.min(center - content / 2, width - content)));
-        int iconTop = Math.round(middle - icon / 2f);
-        readingIcon.setBounds(left, iconTop, left + icon, iconTop + icon);
-        readingIcon.draw(canvas);
-        paint.setColor(addedColor);
-        canvas.drawText(page, left + icon + 4 * dp, middle - (paint.ascent() + paint.descent()) / 2, paint);
+        float tick = Math.max(0, Math.min(readingCenter() - dp, width - 2 * dp));
+        canvas.drawRect(tick, top - 4 * dp, tick + 2 * dp, bottom, paint);
     }
 }

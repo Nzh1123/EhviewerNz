@@ -5,6 +5,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Paint;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,6 +19,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.ChipGroup;
 import com.hippo.android.resource.AttrResources;
 import com.hippo.ehviewer.R;
@@ -96,6 +98,11 @@ public final class RangeDownloadDialog {
         invalid = content.findViewById(R.id.range_download_invalid);
         invalid.setText(GalleryPageRange.label(0, total - 1));
         totals = content.findViewById(R.id.range_download_total);
+        // One step below the input.
+        float figureSize = input.getTextSize() - TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 1,
+                themed.getResources().getDisplayMetrics());
+        for (TextView figure : new TextView[]{added, removed, invalid, totals})
+            figure.setTextSize(TypedValue.COMPLEX_UNIT_PX, figureSize);
         int spacing = Math.round(4 * themed.getResources().getDisplayMetrics().density);
         bubbles = new ChipGroup(themed);
         bubbles.setChipSpacing(spacing * 3 / 2);
@@ -115,9 +122,18 @@ public final class RangeDownloadDialog {
         bar.setGallery(total, started ? reading + 1 : 0);
         if (current == null) showOption(content.findViewById(R.id.range_download_all), 0,
                 context.getString(R.string.range_download_option_all), () -> enter(GalleryPageRange.all(total)));
-        if (started && (current == null || !current.isFull())) showOption(title.findViewById(R.id.range_download_from),
-                reading, context.getString(R.string.range_download_option_from, reading + 1),
+        MaterialButton from = content.findViewById(R.id.range_download_from);
+        if (started && (current == null || !current.isFull())) showOption(from, reading,
+                context.getString(R.string.range_download_option_from, reading + 1),
                 () -> enter(GalleryPageRange.parse((reading + 1) + "-", total).union(enteredPages())));
+        else if (started) {
+            // Nothing is left to download, so this only marks the page.
+            from.setText(GalleryPageRange.label(reading, reading));
+            from.setStrokeWidth(0);
+            from.setClickable(false);
+            from.setFocusable(false);
+            from.setVisibility(View.VISIBLE);
+        }
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }

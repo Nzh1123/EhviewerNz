@@ -5,14 +5,31 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:paddingStart="24dp"
-    android:paddingTop="8dp"
     android:paddingEnd="24dp">
 
     <com.hippo.ehviewer.widget.PageRangeBar
         android:id="@+id/range_download_bar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:importantForAccessibility="no" />
+        android:layout_height="wrap_content">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/range_download_from"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:insetTop="8dp"
+            android:insetBottom="4dp"
+            android:letterSpacing="0"
+            android:minWidth="0dp"
+            android:minHeight="40dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:icon="@drawable/v_book_open_x16"
+            app:iconPadding="4dp"
+            app:iconSize="16dp" />
+    </com.hippo.ehviewer.widget.PageRangeBar>
 
     <androidx.appcompat.widget.AppCompatEditText
         android:id="@+id/range_download_input"
@@ -51,7 +68,7 @@
             android:id="@+id/range_download_added"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="16dp"
+            android:layout_marginEnd="12dp"
             android:importantForAccessibility="no"
             android:textAppearance="@style/TextAppearance.AppCompat.Body1"
             android:textColor="?attr/colorPrimary"
@@ -61,7 +78,7 @@
             android:id="@+id/range_download_removed"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="16dp"
+            android:layout_marginEnd="12dp"
             android:importantForAccessibility="no"
             android:textAppearance="@style/TextAppearance.AppCompat.Body1"
             android:textColor="?attr/colorError"
@@ -77,24 +94,30 @@
             android:textAppearance="@style/TextAppearance.AppCompat.Body1"
             android:textColor="?attr/colorError"
             android:textStyle="bold"
-            android:drawableStart="@drawable/v_alert_x16"
+            android:drawableStart="@drawable/v_alert_x20"
             android:drawableTint="?attr/colorError" />
 
-        <Space
+        <!-- Without enough room the total loses its start, the icon first. The negative margin
+             lets it keep its full width, of which this container cuts off the rest. -->
+        <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <TextView
-            android:id="@+id/range_download_total"
-            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:drawablePadding="6dp"
-            android:gravity="center_vertical"
-            android:importantForAccessibility="no"
-            android:textAppearance="@style/TextAppearance.AppCompat.Body1"
-            android:textColor="?android:attr/textColorSecondary"
-            android:drawableStart="@drawable/v_pages_x16"
-            android:drawableTint="?android:attr/textColorSecondary" />
+            android:layout_weight="1">
+
+            <TextView
+                android:id="@+id/range_download_total"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginStart="-400dp"
+                android:drawableStart="@drawable/v_pages_x20"
+                android:drawablePadding="6dp"
+                android:drawableTint="?android:attr/textColorSecondary"
+                android:gravity="center_vertical"
+                android:importantForAccessibility="no"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                android:textColor="?android:attr/textColorSecondary" />
+        </FrameLayout>
     </LinearLayout>
 </LinearLayout>

@@ -86,6 +86,7 @@ public class ReaderRangeModeTest {
         work.clear(); changed = false; submitted = null; downloaded = true;
     }
     @After public void cleanup() {
+        com.hippo.ehviewer.spider.SpiderQueen.recordReadingProgress(9001, 0);
         if (ShadowDialog.getLatestDialog() != null) ShadowDialog.getLatestDialog().dismiss();
         work.clear(); Shadows.shadowOf(Looper.getMainLooper()).idle();
         ReflectionHelpers.setStaticField(GalleryDownloadRangeStore.class, "instance", null);
@@ -225,6 +226,10 @@ public class ReaderRangeModeTest {
         android.widget.Button submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         assertEquals("10,20,30", input.getText().toString());
         assertEquals("3 / 30", stats(content));
+        for (int figure : new int[]{R.id.range_download_added, R.id.range_download_removed,
+                R.id.range_download_invalid, R.id.range_download_total})
+            assertEquals(input.getTextSize() - context.getResources().getDisplayMetrics().scaledDensity,
+                    ((TextView) content.findViewById(figure)).getTextSize(), 0.01f);
         assertEquals("共 3 页。 画廊共 30 页", content.findViewById(R.id.range_download_stats).getContentDescription());
         assertFalse("Nothing was changed", submit.isEnabled());
         for (String invalid : new String[]{"0,40", ""}) {
@@ -250,11 +255,13 @@ public class ReaderRangeModeTest {
     }
     /** The visible figures below the input. */
     private static String stats(View content) {
-        ViewGroup stats = content.findViewById(R.id.range_download_stats);
         StringBuilder result = new StringBuilder();
-        for (int i = 0; i < stats.getChildCount(); i++)
-            if (stats.getChildAt(i) instanceof TextView label && label.getVisibility() == View.VISIBLE)
+        for (int id : new int[]{R.id.range_download_added, R.id.range_download_removed,
+                R.id.range_download_invalid, R.id.range_download_total}) {
+            TextView label = content.findViewById(id);
+            if (label.getVisibility() == View.VISIBLE)
                 result.append(result.length() > 0 ? " " : "").append(label.getText());
+        }
         return result.toString();
     }
     @Test public void quickOptionsFillTheInputAndResetRestoresTheDownload() {
@@ -270,8 +277,7 @@ public class ReaderRangeModeTest {
         TextView from = content.findViewById(R.id.range_download_from);
         assertEquals("20-30", from.getText().toString());
         assertEquals("第 20 页起", from.getContentDescription());
-        assertEquals("Next to the reset button", ((ViewGroup) reset.getParent()).indexOfChild(reset) - 1,
-                ((ViewGroup) from.getParent()).indexOfChild(from));
+        assertSame(content.findViewById(R.id.range_download_bar), from.getParent());
         from.performClick();
         assertEquals("10,20-30", input.getText().toString());
         assertTrue(reset.isEnabled());
@@ -320,6 +326,32 @@ public class ReaderRangeModeTest {
         findInput(content).setText("1-10");
         assertEquals("−20 10 / 30", stats(content));
         assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+    }
+    @Test public void theTotalLosesItsStartWhenThereIsNoRoom() {
+        View content = rangeDialog(reader(false)).getWindow().getDecorView();
+        findInput(content).setText("1-9,11-19");
+        View stats = content.findViewById(R.id.range_download_stats), added = content.findViewById(R.id.range_download_added);
+        View total = content.findViewById(R.id.range_download_total), room = (View) total.getParent();
+        int[] widths = new int[2];
+        for (int i = 0; i < 2; i++) {
+            stats.measure(View.MeasureSpec.makeMeasureSpec(i == 0 ? 1000 : 120, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            stats.layout(0, 0, stats.getMeasuredWidth(), stats.getMeasuredHeight());
+            widths[i] = total.getWidth();
+            assertEquals("The end stays in place", room.getWidth(), total.getRight());
+            assertEquals(((TextView) added).getLayout().getLineMax(0), added.getWidth(), 1f);
+        }
+        assertEquals("Cut off instead of squeezed", widths[0], widths[1]);
+        assertTrue(total.getLeft() < 0);
+    }
+    @Test public void aFullDownloadOnlyMarksTheReadingPage() {
+        TestReader reader = reader(false);
+        store.remove(info.gid);
+        com.hippo.ehviewer.spider.SpiderQueen.recordReadingProgress(info.gid, 19);
+        TextView marker = rangeDialog(reader).findViewById(R.id.range_download_from);
+        assertEquals(View.VISIBLE, marker.getVisibility());
+        assertEquals("20", marker.getText().toString());
+        assertFalse(marker.isClickable());
     }
     @Test public void theRangeOfARemovedRecordCanBeDownloadedAgainAsItIs() {
         downloaded = false;
