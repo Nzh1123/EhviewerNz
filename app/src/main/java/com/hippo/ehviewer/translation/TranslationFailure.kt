@@ -15,11 +15,30 @@ internal sealed interface TranslationFailure {
     val arguments: Array<out Any>
 }
 
-internal class TranslationRequestFailure(
+internal open class TranslationRequestFailure(
     @param:StringRes override val detail: Int,
     diagnostic: String,
     vararg override val arguments: Any,
 ) : IOException(diagnostic), TranslationFailure
+
+/** The service, not the content of one page, is the cause; other pages will likely fail as well.
+ * [configuration] problems last until the user changes the address, the key or the account. */
+internal class ApiServiceFailure(
+    @StringRes detail: Int,
+    diagnostic: String,
+    vararg arguments: Any,
+    val configuration: Boolean = false,
+    val retryable: Boolean = false,
+    val retryAfterMillis: Long? = null,
+) : TranslationRequestFailure(detail, diagnostic, *arguments) {
+    companion object {
+        fun http(code: Int, retryAfter: String?) = ApiServiceFailure(R.string.translation_error_http, "API HTTP $code", code,
+            // Redirects are not followed, so they are a wrong address too.
+            configuration = code in 300..399 || code in setOf(401, 402, 403, 404, 405, 410),
+            retryable = code in setOf(408, 425, 429) || code >= 500,
+            retryAfterMillis = ApiRetryPolicy.retryAfterMillis(retryAfter))
+    }
+}
 
 internal class TranslationModelFailure(
     @param:StringRes override val detail: Int,

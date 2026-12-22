@@ -13,13 +13,17 @@ import okhttp3.RequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 
 /** The transport owns request cancellation, service compatibility and response validation. */
-class ApiTranslator(private val options: TranslationOptions) : DetailedTranslator, AutoCloseable {
+class ApiTranslator internal constructor(private val options: TranslationOptions, private val retry: ApiRetryPolicy) :
+    DetailedTranslator, AutoCloseable {
+    constructor(options: TranslationOptions) : this(options, ApiRetryPolicy())
+
     private val config = options.engineConfig().translator
-    private val delegate = LlmTranslator(config, transport = ::request)
+    private val delegate = LlmTranslator(config, transport = { messages -> retry.run { request(messages) } })
     @Volatile private var temperatureRejected = false
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -100,7 +104,8 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
         return Pass(LlmBatching.addUsage(discarded, result.usage), result.error, omitted)
     }
 
-    /** Settings diagnostics use the same single-sentence protocol as native GGUF. */
+    /** Settings diagnostics use the same single-sentence protocol as native GGUF, and report the
+     * first error at once instead of retrying. */
     internal suspend fun translateSample(source: String): LlmTranslator.TranslateResult =
         LlmBatching.translate(listOf(source)) {
             val (raw, usage) = request(LlmSampleTranslation.messages(options, source))
@@ -122,8 +127,10 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
+                    // A timeout already took minutes; only an immediate failure is worth repeating here.
                     if (continuation.isActive) continuation.resumeWithException(
-                        TranslationRequestFailure(R.string.translation_error_network, "API connection failed"))
+                        ApiServiceFailure(R.string.translation_error_network, "API connection failed",
+                            retryable = e !is InterruptedIOException))
                 }
                 override fun onResponse(call: Call, response: Response) {
                     val result = runCatching {
@@ -134,7 +141,7 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
                                 if (includeTemperature && it.code() == 400 && body.contains("temperature", true) &&
                                     listOf("unsupported", "not supported", "not allowed", "invalid").any { word -> body.contains(word, true) })
                                     throw UnsupportedTemperature()
-                                throw TranslationRequestFailure(R.string.translation_error_http, "API HTTP ${it.code()}", it.code())
+                                throw ApiServiceFailure.http(it.code(), it.header("Retry-After"))
                             }
                             val responseJson = JSONObject(body)
                             val choice = responseJson.getJSONArray("choices").getJSONObject(0)
@@ -152,7 +159,7 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
                         }
                     }.recoverCatching { error ->
                         if (error is IOException || error is TranslationOutputLimitException) throw error
-                        throw TranslationRequestFailure(R.string.translation_error_api_response, "Invalid API response")
+                        throw ApiServiceFailure(R.string.translation_error_api_response, "Invalid API response")
                     }
                     if (continuation.isActive) continuation.resumeWith(result)
                 }

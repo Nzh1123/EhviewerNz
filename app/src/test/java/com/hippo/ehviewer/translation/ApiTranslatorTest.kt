@@ -230,6 +230,37 @@ class ApiTranslatorTest {
         }
     }
 
+    @Test fun rateLimitedPageIsTranslatedAfterTheRequestedDelay() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "5"))
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            server.enqueue(sampleResponse("<|1|>你好"))
+            val waits = mutableListOf<Long>()
+            var now = 0L
+            ApiTranslator(options(server), ApiRetryPolicy(now = { now }, wait = { waits.add(it); now += it })).use { translator ->
+                assertEquals(listOf("你好"), translator.translate(listOf("こんにちは")))
+            }
+            assertEquals(5_000L, waits.first())
+            assertEquals("A dropped connection is repeated as well", 2, waits.size)
+        }
+    }
+
+    @Test fun pageJumpDoesNotWaitForTheEndOfABackoff() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "50"))
+            ApiTranslator(options(server)).use { translator ->
+                val page = TranslationPageRequest(2, false)
+                val worker = async(Dispatchers.IO) {
+                    runCatching { page.apiCall { translator.translate(listOf("旧页")) } }.exceptionOrNull()
+                }
+                assertNotNull(withContext(Dispatchers.IO) { server.takeRequest(3, TimeUnit.SECONDS) })
+                delay(200)
+                page.supersede()
+                assertTrue(withTimeout(1000) { worker.await() } is SupersededTranslationPage)
+            }
+        }
+    }
+
     @Test fun cancellationDoesNotWaitForServerTimeout() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
