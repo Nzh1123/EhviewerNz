@@ -1304,10 +1304,16 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         mErrorViewCache = errorView;
     }
 
+    /** The user tried to move past the last page. Called repeatedly while dragging. */
+    void onReachEnd() {
+        if (mListener != null) mListener.onReachEnd();
+    }
+
     public void onTransferEnd(){
         if (mListener==null){
             return;
         }
+        mListener.onReachEnd();
         mListener.onAutoTransferDone();
     }
 
@@ -1456,5 +1462,8 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         void onLongPressSliderAreaReleased();
 
         void onAutoTransferDone();
+
+        @RenderThread
+        default void onReachEnd() { }
     }
 }

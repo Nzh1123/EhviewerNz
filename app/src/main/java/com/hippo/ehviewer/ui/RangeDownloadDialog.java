@@ -45,6 +45,11 @@ public final class RangeDownloadDialog {
     }
 
     public static void show(Context context, GalleryInfo gallery, DownloadManager manager) {
+        show(context, gallery, manager, "");
+    }
+
+    /** Opens with the given pages already entered. */
+    static void show(Context context, GalleryInfo gallery, DownloadManager manager, String pages) {
         GalleryDownloadRangeStore.get(context);
         GalleryDownloadRangeStore.Entry existing = GalleryDownloadRangeStore.peek(gallery.gid);
         int total = gallery.pages > 0 ? gallery.pages : existing != null ? existing.range().totalPages
@@ -55,10 +60,10 @@ public final class RangeDownloadDialog {
         }
         GalleryPageRange current = existing != null ? existing.range()
                 : manager.containDownloadInfo(gallery.gid) ? GalleryPageRange.all(total) : null;
-        new RangeDownloadDialog(context, gallery, manager, total, current).show();
+        new RangeDownloadDialog(context, gallery, manager, total, current).show(pages);
     }
 
-    private void show() {
+    private void show(String initialPages) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context).setTitle(R.string.range_download);
         Context themed = builder.getContext();
         int padding = Math.round(24 * themed.getResources().getDisplayMetrics().density);
@@ -93,6 +98,7 @@ public final class RangeDownloadDialog {
                 .setPositiveButton(R.string.download, null);
         if (current != null) builder.setNeutralButton(R.string.range_download_keep, null);
         dialog = builder.create();
+        input.setText(initialPages);
         dialog.setOnShowListener(ignored -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> download());
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> confirmKeep());

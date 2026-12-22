@@ -26,4 +26,11 @@
     <string name="range_download_option_remaining">나머지 (%1$d)</string>
     <string name="range_download_option_from">%1$d페이지부터</string>
     <string name="range_download_option_selected">선택된 페이지</string>
+    <string name="range_page_missing">아직 다운로드하지 않은 페이지입니다. 탭하여 선택</string>
+    <string name="range_page_missing_title">%1$d페이지가 다운로드되지 않았습니다</string>
+    <string name="range_resume_download">다운로드 계속</string>
+    <string name="range_read_online_from">%1$d페이지부터 전체 갤러리 읽기</string>
+    <string name="range_end_prompt">선택한 페이지의 끝입니다(%1$d페이지)</string>
+    <string name="range_end_action">계속</string>
+    <string name="range_download_following">다음 페이지 다운로드</string>
 </resources>

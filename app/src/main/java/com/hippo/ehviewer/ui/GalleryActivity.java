@@ -189,6 +189,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     public static final String KEY_PARENT_PREVIEW_TOKEN = "parent_preview_token";
     private static final String KEY_RANGE_SOURCE_PAGE = "range_source_page";
     private boolean mRangeReaderMode;
+    @Nullable private RangeReaderAssistant mRangeReaderAssistant;
     private boolean mResumeTranslation;
     private boolean mResumeSuperResolution;
     private static final String KEY_UPDATE_SOURCE_PAGE = "update_source_page";
@@ -904,6 +905,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mAnimatedWebpTouchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         mGalleryProvider.setListener(mGalleryAdapter);
         mGalleryProvider.setGLRoot(mGLRootView);
+        if (mGalleryProvider instanceof RangeGalleryProvider range) mRangeReaderAssistant = new RangeReaderAssistant(
+                this, range, mGalleryInfo, EhApplication.getDownloadManager(this));
         if (deferProviderStart) {
             // The selected page is known only after the directory scan. Starting here
             // ensures that its first size notification cannot race ahead of the listener.
@@ -1182,6 +1185,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     }
 
     private void releaseGalleryRendering() {
+        if (mRangeReaderAssistant != null) { mRangeReaderAssistant.close(); mRangeReaderAssistant = null; }
         if (mAnimatedWebpTexture != null) {
             mAnimatedWebpTexture.setPlaybackListener(null);
             mAnimatedWebpTexture = null;
@@ -2488,6 +2492,14 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     }
 
     @Override
+    public void onReachEnd() {
+        if (!mRangeReaderMode) return;
+        SimpleHandler.getInstance().post(() -> {
+            if (mRangeReaderAssistant != null) mRangeReaderAssistant.onReachEnd();
+        });
+    }
+
+    @Override
     public void onAutoTransferDone() {
         transHandle.post(() -> {
             if (autoTransferring) setAutoRead(false);
@@ -3207,7 +3219,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (mGalleryProvider == null || mGalleryInfo == null || mReaderModeSwitchLoading
                 || mPendingReaderModeSwitch != null || page < 0 || page >= mGalleryProvider.size()) return;
         int sourcePage = mGalleryProvider.getSourcePage(page);
-        if (mRangeReaderMode) { restartReaderForMode(rangeReaderIntent(false, sourcePage)); return; }
+        if (mRangeReaderMode) { readFullGallery(sourcePage); return; }
         mReaderModeSwitchLoading = true;
         GalleryInfo gallery = mGalleryInfo;
         Context application = getApplicationContext();
@@ -3223,6 +3235,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                 else restartReaderForMode(rangeReaderIntent(true, sourcePage));
             });
         });
+    }
+
+    /** Leaves the reader of the downloaded range. Pages outside it are loaded online. */
+    void readFullGallery(int sourcePage) {
+        restartReaderForMode(rangeReaderIntent(false, sourcePage));
     }
 
     private Intent rangeReaderIntent(boolean range, int sourcePage) {
@@ -4369,6 +4386,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
 
         private void onTapErrorText(int index) {
+            if (mRangeReaderAssistant != null && mRangeReaderAssistant.onTapError(index)) return;
             if (mGalleryProvider != null) {
                 mGalleryProvider.forceRequest(index);
             }
@@ -4439,6 +4457,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     GalleryActivity.this.mCurrentIndex = mValue;
                     mAutoAdvancePending = false;
                     restartAutoReadTimer();
+                    if (mRangeReaderAssistant != null) mRangeReaderAssistant.onPageChanged(mValue);
                     if (mTranslationController != null) mTranslationController.onPageChanged(mValue);
                     if (mSuperResolutionController != null) mSuperResolutionController.onPageChanged(mValue);
                     if (mExistingResults != null) mExistingResults.onPageChanged(mValue);

@@ -573,6 +573,9 @@ class ScrollLayoutManager extends GalleryView.LayoutManager {
         mDeltaX += dx;
         mDeltaY += dy;
 
+        // Dragged against the bottom edge, rather than merely touching it
+        if (dy > 0 && mDeltaY > mGalleryView.getHeight() / 10) mGalleryView.onReachEnd();
+
         if (mDeltaX < 0) {
             edgeView.onPull(-mDeltaX, y, GLEdgeView.LEFT);
             if (!edgeView.isFinished(GLEdgeView.RIGHT)) {

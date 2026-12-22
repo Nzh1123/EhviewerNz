@@ -343,6 +343,56 @@ public class ReaderRangeModeTest {
         View first = dialog.findViewById(R.id.download_remove_record);
         assertEquals(3, ((ViewGroup) first.getParent()).getChildCount());
     }
+    private RangeReaderAssistant assistant(TestReader reader) {
+        RangeGalleryProvider provider = ReflectionHelpers.getField(reader, "mGalleryProvider");
+        ReflectionHelpers.<java.util.concurrent.atomic.AtomicReference<UniFile[]>>getField(provider, "mFileList")
+                .set(new UniFile[]{directory, null, directory});
+        android.widget.FrameLayout root = new android.widget.FrameLayout(reader);
+        root.setId(R.id.main);
+        reader.setContentView(root);
+        return new RangeReaderAssistant(reader, provider, info, new DownloadManager(context));
+    }
+    @Test public void aMissingPageOffersToResumeOrToReadOnline() {
+        TestReader reader = reader(false);
+        RangeReaderAssistant assistant = assistant(reader);
+        assertFalse("Another error keeps its normal retry", assistant.onTapError(0));
+        assertTrue(assistant.onTapError(1));
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(shows(dialog.getWindow().getDecorView(), "第 20 页尚未下载"));
+        dialog.getListView().performItemClick(null, 0, 0);
+        Intent start = Shadows.shadowOf(reader).getNextStartedService();
+        assertEquals(com.hippo.ehviewer.download.DownloadService.ACTION_START, start.getAction());
+        assertTrue(assistant.onTapError(1));
+        ((AlertDialog) ShadowDialog.getLatestDialog()).getListView().performItemClick(null, 1, 1);
+        assertFalse(reader.switched.getBooleanExtra(GalleryActivity.KEY_RANGE_READER_MODE, true));
+        assertEquals(19, reader.switched.getIntExtra(GalleryActivity.KEY_PAGE, -1));
+        assistant.close();
+    }
+    @Test public void theEndOfAPartialRangeLeadsToTheFollowingPages() throws Exception {
+        store.apply(info, GalleryPageRange.parse("5-10,20", 30));
+        TestReader reader = reader(false);
+        RangeReaderAssistant assistant = assistant(reader);
+        ReflectionHelpers.setField(ReflectionHelpers.getField(reader, "mGalleryProvider"), "mSize", 7);
+        assistant.onReachEnd();
+        com.google.android.material.snackbar.Snackbar prompt = ReflectionHelpers.getField(assistant, "endPrompt");
+        assertNotNull(prompt);
+        prompt.getView().findViewById(com.google.android.material.R.id.snackbar_action).performClick();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals("从第 21 页阅读完整画廊", dialog.getListView().getAdapter().getItem(1));
+        dialog.getListView().performItemClick(null, 0, 0);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog range = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals("21-30", findInput(range.getWindow().getDecorView()).getText().toString());
+        assertEquals("下载 10 页", range.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+        assistant.close();
+    }
+    @Test public void theLastGalleryPageHasNothingToContinueWith() {
+        TestReader reader = reader(false);
+        RangeReaderAssistant assistant = assistant(reader);
+        assistant.onReachEnd();
+        assertNull(ReflectionHelpers.getField(assistant, "endPrompt"));
+        assistant.close();
+    }
     private EditText findInput(View view) {
         if (view instanceof EditText input) return input;
         if (view instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
@@ -364,6 +414,9 @@ public class ReaderRangeModeTest {
     @Implements(DownloadManager.class) public static class Downloads {
         @Implementation protected void __constructor__(Context context) { }
         @Implementation protected DownloadInfo getDownloadInfo(long gid) { return info; }
+        @Implementation protected boolean isDownloadActive(long gid) { return false; }
+        @Implementation protected void addDownloadInfoListener(DownloadManager.DownloadInfoListener listener) { }
+        @Implementation protected void removeDownloadInfoListener(DownloadManager.DownloadInfoListener listener) { }
         @Implementation protected boolean containDownloadInfo(long gid) { return downloaded && info != null && info.gid == gid; }
         @Implementation protected void changePageRange(GalleryInfo gallery, GalleryPageRange range, java.util.function.Consumer<String> error) {
             changed = true; submitted = range;

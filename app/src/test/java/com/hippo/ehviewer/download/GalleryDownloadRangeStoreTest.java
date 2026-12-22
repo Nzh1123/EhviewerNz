@@ -290,6 +290,46 @@ public class GalleryDownloadRangeStoreTest {
         }
     }
 
+    @Test public void missingPagesReportAnErrorOnlyWhileNothingIsDownloading() throws Exception {
+        store.apply(gallery, GalleryPageRange.parse("10,20,30", 30));
+        SpiderDen.findImageFile(directory, 19).delete();
+        RangeGalleryProvider provider = new RangeGalleryProvider(context, gallery, 19);
+        java.util.concurrent.BlockingQueue<String> changes = new java.util.concurrent.LinkedBlockingQueue<>();
+        provider.setListener((com.hippo.lib.glgallery.GalleryProvider.Listener) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class[]{com.hippo.lib.glgallery.GalleryProvider.Listener.class},
+                (proxy, method, args) -> {
+                    changes.add(method.getName() + ":" + (args == null ? "all" : args[0]));
+                    return null;
+                }));
+        provider.setGLRoot((com.hippo.lib.glview.view.GLRoot) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class[]{com.hippo.lib.glview.view.GLRoot.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("addOnGLIdleListener"))
+                        ((com.hippo.lib.glview.view.GLRoot.OnGLIdleListener) args[0]).onGLIdle(null, false);
+                    return null;
+                }));
+        Thread decoder = new Thread(provider);
+        try {
+            decoder.start();
+            assertEquals("onDataChanged:all", changes.poll(5, TimeUnit.SECONDS));
+            assertFalse(provider.isMissing(0)); assertTrue(provider.isMissing(1)); assertFalse(provider.isMissing(3));
+            provider.request(1);
+            assertEquals("onPageWait:1", changes.poll(5, TimeUnit.SECONDS));
+            assertEquals("onPageWait:1", changes.poll(5, TimeUnit.SECONDS));
+            provider.setDownloading(false); // Only the missing slot is asked for again.
+            assertEquals("onDataChanged:1", changes.poll(5, TimeUnit.SECONDS));
+            provider.request(1);
+            assertEquals("onPageWait:1", changes.poll(5, TimeUnit.SECONDS));
+            assertEquals("onPageFailed:1", changes.poll(5, TimeUnit.SECONDS));
+            provider.setDownloading(false);
+            assertTrue(changes.isEmpty());
+            provider.setDownloading(true);
+            assertEquals("onDataChanged:1", changes.poll(5, TimeUnit.SECONDS));
+        } finally {
+            decoder.interrupt(); decoder.join(5000); provider.stop();
+        }
+    }
+
     @Test public void returningFromReaderAndResettingProgressKeepTheListInRangeCoordinates() throws Exception {
         store.apply(gallery, GalleryPageRange.parse("10,20,30", 30));
         store.recordReadingPage(gallery.gid, 19);

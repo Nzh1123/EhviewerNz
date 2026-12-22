@@ -26,4 +26,11 @@
     <string name="range_download_option_remaining">Remaining (%1$d)</string>
     <string name="range_download_option_from">From page %1$d</string>
     <string name="range_download_option_selected">Selected pages</string>
+    <string name="range_page_missing">Not downloaded yet. Tap for options.</string>
+    <string name="range_page_missing_title">Page %1$d is not downloaded</string>
+    <string name="range_resume_download">Continue download</string>
+    <string name="range_read_online_from">Read full gallery from page %1$d</string>
+    <string name="range_end_prompt">End of the selected pages (page %1$d)</string>
+    <string name="range_end_action">Read on</string>
+    <string name="range_download_following">Download the following pages</string>
 </resources>

@@ -26,4 +26,11 @@
     <string name="range_download_option_remaining">ที่เหลือ (%1$d)</string>
     <string name="range_download_option_from">ตั้งแต่หน้า %1$d</string>
     <string name="range_download_option_selected">หน้าที่เลือกแล้ว</string>
+    <string name="range_page_missing">ยังไม่ได้ดาวน์โหลดหน้านี้ แตะเพื่อดูตัวเลือก</string>
+    <string name="range_page_missing_title">ยังไม่ได้ดาวน์โหลดหน้า %1$d</string>
+    <string name="range_resume_download">ดาวน์โหลดต่อ</string>
+    <string name="range_read_online_from">อ่านทั้งแกลเลอรีตั้งแต่หน้า %1$d</string>
+    <string name="range_end_prompt">สิ้นสุดหน้าที่เลือก (หน้า %1$d)</string>
+    <string name="range_end_action">ต่อไป</string>
+    <string name="range_download_following">ดาวน์โหลดหน้าถัดไป</string>
 </resources>

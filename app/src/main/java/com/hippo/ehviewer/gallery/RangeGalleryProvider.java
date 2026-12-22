@@ -32,6 +32,7 @@ public final class RangeGalleryProvider extends DirGalleryProvider {
     private volatile int[] sourcePages = new int[0];
     private volatile UniFile directory;
     private volatile int total;
+    private volatile boolean downloading = true;
 
     public RangeGalleryProvider(Context context, GalleryInfo gallery, int sourceStartPage) {
         this(context, gallery, sourceStartPage, true);
@@ -101,6 +102,20 @@ public final class RangeGalleryProvider extends DirGalleryProvider {
             imageFiles = files;
         }
         return imageFiles;
+    }
+
+    /** Missing pages wait only while something will deliver them. */
+    public void setDownloading(boolean value) {
+        if (downloading == value) return;
+        downloading = value;
+        for (int page = 0, size = size(); page < size; page++) if (isMissing(page)) notifyDataChanged(page);
+    }
+
+    public boolean isMissing(int page) { return page >= 0 && page < size() && getPreviewFile(page) == null; }
+
+    @Override protected void onMissingFile(int index) {
+        if (!watch || downloading) super.onMissingFile(index);
+        else notifyPageFailed(index, context.getString(R.string.range_page_missing));
     }
 
     @Override protected UniFile resolveMissingSource(int index) {

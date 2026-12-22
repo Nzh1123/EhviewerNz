@@ -26,4 +26,11 @@
     <string name="range_download_option_remaining">剩餘 %1$d 頁</string>
     <string name="range_download_option_from">第 %1$d 頁起</string>
     <string name="range_download_option_selected">已選頁面</string>
+    <string name="range_page_missing">此頁尚未下載，點按選擇操作</string>
+    <string name="range_page_missing_title">第 %1$d 頁尚未下載</string>
+    <string name="range_resume_download">繼續下載</string>
+    <string name="range_read_online_from">從第 %1$d 頁閱讀完整畫廊</string>
+    <string name="range_end_prompt">已到所選頁面末尾（第 %1$d 頁）</string>
+    <string name="range_end_action">繼續</string>
+    <string name="range_download_following">下載後續頁面</string>
 </resources>

@@ -122,6 +122,44 @@ public class GalleryIncrementalUpdateTest {
         assertEquals(top, current.bounds().top);
     }
 
+    @Test public void draggingPastTheLastPageReportsTheEndButTheFirstPageDoesNot() {
+        int[] ends = {0};
+        ReflectionHelpers.setField(view, "mListener", java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class[]{GalleryView.Listener.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("onReachEnd")) ends[0]++;
+                    return method.getReturnType() == boolean.class ? false : null;
+                }));
+        for (int mode : new int[]{PagerLayoutManager.MODE_LEFT_TO_RIGHT, PagerLayoutManager.MODE_RIGHT_TO_LEFT}) {
+            int forward = mode == PagerLayoutManager.MODE_LEFT_TO_RIGHT ? 1 : -1;
+            PagerLayoutManager pager = new PagerLayoutManager(context, view, ImageView.SCALE_FIT, ImageView.START_POSITION_TOP_RIGHT, 1f, 10);
+            layout = pager;
+            pager.setMode(mode);
+            pager.onAttach(adapter);
+            pager.setCurrentIndex(0);
+            pager.onFill();
+            pager.overScrollEdge(-forward * 200, 0, 0, 0);
+            assertEquals(0, ends[0]);
+            pager.setCurrentIndex(2);
+            pager.onFill();
+            ReflectionHelpers.setField(pager, "mDeltaX", 0);
+            pager.overScrollEdge(forward * 50, 0, 0, 0);
+            assertEquals("A slight touch is not an attempt to read on", 0, ends[0]);
+            pager.overScrollEdge(forward * 100, 0, 0, 0);
+            assertEquals(1, ends[0]);
+            ends[0] = 0;
+            pager.onDetach();
+            layout = null;
+        }
+        ScrollLayoutManager scroll = new ScrollLayoutManager(context, view, 10);
+        layout = scroll;
+        scroll.onAttach(adapter);
+        scroll.overScrollEdge(0, -200, 0, 0);
+        assertEquals(0, ends[0]);
+        ReflectionHelpers.setField(scroll, "mDeltaY", 0);
+        scroll.overScrollEdge(0, 150, 0, 0);
+        assertEquals(1, ends[0]);
+    }
+
     private class RecordingAdapter extends GalleryView.Adapter {
         int size = 3;
         int binds;

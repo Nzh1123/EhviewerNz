@@ -26,4 +26,11 @@
     <string name="range_download_option_remaining">Restantes (%1$d)</string>
     <string name="range_download_option_from">À partir de la page %1$d</string>
     <string name="range_download_option_selected">Pages sélectionnées</string>
+    <string name="range_page_missing">Page non téléchargée. Touchez pour les options.</string>
+    <string name="range_page_missing_title">La page %1$d n’est pas téléchargée</string>
+    <string name="range_resume_download">Poursuivre le téléchargement</string>
+    <string name="range_read_online_from">Lire toute la galerie à partir de la page %1$d</string>
+    <string name="range_end_prompt">Fin des pages sélectionnées (page %1$d)</string>
+    <string name="range_end_action">Continuer</string>
+    <string name="range_download_following">Télécharger les pages suivantes</string>
 </resources>

@@ -602,6 +602,12 @@ class PagerLayoutManager extends GalleryView.LayoutManager {
         mDeltaX += dx;
         mDeltaY += dy;
 
+        // Dragged against the edge behind the last page, rather than merely touching it
+        int forward = mMode == MODE_LEFT_TO_RIGHT ? mDeltaX : -mDeltaX;
+        if (dx != 0 && forward > mGalleryView.getWidth() / 10 && mIndex >= mAdapter.size() - 1) {
+            mGalleryView.onReachEnd();
+        }
+
         if (mDeltaX < 0) {
             edgeView.onPull(-mDeltaX, y, GLEdgeView.LEFT);
             if (!edgeView.isFinished(GLEdgeView.RIGHT)) {
