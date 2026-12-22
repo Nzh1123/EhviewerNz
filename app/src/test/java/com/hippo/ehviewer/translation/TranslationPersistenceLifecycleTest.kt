@@ -244,6 +244,36 @@ class TranslationPersistenceLifecycleTest {
         } finally { displayed?.release(); session.reader = null }
     }
 
+    @Test fun slowEncodingDoesNotKeepOtherPagesFromPublishing() = withSession { session ->
+        val finish = CountDownLatch(1)
+        val encoding = CountDownLatch(1)
+        val encode = session.encodeOverlay
+        session.encodeOverlay = { bitmap, output ->
+            if (bitmap.width == 8) { encoding.countDown(); check(finish.await(10, TimeUnit.SECONDS)) }
+            encode(bitmap, output)
+        }
+        fun finishPage(page: Int) = jobs.launch {
+            assertTrue(session.finishWithSource(0, TranslationPageRequest(page, false),
+                store(name = "$page").key(provider.sources[page]), options) {
+                PageResult.Translated(Bitmap.createBitmap(8 + page, 8, Bitmap.Config.ARGB_8888), stats)
+            })
+        }
+        try {
+            val slow = finishPage(0)
+            await { encoding.count == 0L }
+            val next = finishPage(1)
+            await { next.isCompleted }
+            assertEquals(R.string.translation_done, session.states[1])
+            assertFalse(slow.isCompleted)
+            assertNull(session.states[0])
+            finish.countDown()
+            await { slow.isCompleted }
+            assertEquals(R.string.translation_done, session.states[0])
+            assertEquals(setOf("0_tl.$renderedExtension", "1_tl.$renderedExtension"),
+                savedDir.list()!!.filter { it.endsWith(renderedExtension) }.toSet())
+        } finally { finish.countDown() }
+    }
+
     @Test fun pageSupersededAfterRenderingSavesWithoutDisplayingAnObsoletePage() = withSession { session ->
         val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
         val key = store().key(provider.sources[0])

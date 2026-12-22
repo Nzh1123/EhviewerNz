@@ -19,7 +19,9 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import com.hippo.ehviewer.translation.engine.PageResult
 import com.hippo.ehviewer.translation.engine.PageStats
 import com.hippo.ehviewer.translation.engine.ResumablePipeline
@@ -110,6 +112,9 @@ internal class GalleryTranslationSession(
     // Main owns admission and visible progress; each coroutine carries its own request.
     private val activeRequests = linkedMapOf<Int, TranslationPageRequest>()
     private val resultLock = Mutex()
+    // One thread and one native copy of the page each. More would compete with OCR for both.
+    private val encodeSlots = Semaphore(2)
+    internal var encodeOverlay: (Bitmap, java.io.OutputStream) -> Unit = WebpEncoder::writeLossless
     private val sourceLock = Mutex()
     private val imageReads = TranslationImageWork()
     private val apiImages = TranslationImageBudget(memoryPolicy::apiImageBudget)
@@ -905,33 +910,39 @@ internal class GalleryTranslationSession(
         try {
             when (result) {
                 is PageResult.Translated -> {
-                    resultLock.withLock {
+                    val sourceName = request.sourceName ?: resultSourceName(request.page)
+                    val checkpoint = resume()
+                    val results = resultLock.withLock {
                         // Download completion may have changed while this page was translating.
-                        val sourceName = request.sourceName ?: resultSourceName(request.page)
-                        val results = resultStore(options, sourceName, replacement = request.force)
-                        val checkpoint = resume()
-                        // A partial retry must not replace a previously complete page with fewer regions.
-                        if (request.force && checkpoint != null &&
-                            results.existingImage(key)?.let { !TranslationResultStore.isPartial(it) } == true)
-                            return@withContext false
-                        TranslationOverlay.extract(original, result.page)
-                        // Hold one encoding lease even if navigation releases the reader's lease.
-                        // Image.create wraps this exact Bitmap; it does not copy the full page.
-                        val image = checkNotNull(Image.create(result.page))
-                        check(image.obtain())
-                        renderedImage = image
-                        val fitsReader = withContext(Dispatchers.Main) {
-                            result.page.width.toLong() * result.page.height <= (reader?.overlayLimit ?: Int.MAX_VALUE) / 4
+                        resultStore(options, sourceName, replacement = request.force).takeUnless {
+                            // A partial retry must not replace a previously complete page with fewer regions.
+                            request.force && checkpoint != null &&
+                                it.existingImage(key)?.let { image -> !TranslationResultStore.isPartial(image) } == true
                         }
-                        val previewReader = withContext(Dispatchers.Main) {
-                            if (fitsReader && !request.force && enabled && generation == epoch && !request.isObsolete && browsing &&
-                                (!fullGallery || kotlin.math.abs(request.page.toLong() - current) <= activeOptions.ahead))
-                                reader?.also { it.display(request.page, image) }
-                            else null
-                        }
-                        val writer: (java.io.OutputStream) -> Unit = { WebpEncoder.writeLossless(result.page, it) }
-                        val output = if (checkpoint == null) results.writeImage(key, WebpEncoder.losslessExtension(result.page), writer)
-                            else results.writePartial(key, checkpoint, writer)
+                    } ?: return@withContext false
+                    TranslationOverlay.extract(original, result.page)
+                    // Hold one encoding lease even if navigation releases the reader's lease.
+                    // Image.create wraps this exact Bitmap; it does not copy the full page.
+                    val image = checkNotNull(Image.create(result.page))
+                    check(image.obtain())
+                    renderedImage = image
+                    val fitsReader = withContext(Dispatchers.Main) {
+                        result.page.width.toLong() * result.page.height <= (reader?.overlayLimit ?: Int.MAX_VALUE) / 4
+                    }
+                    val previewReader = withContext(Dispatchers.Main) {
+                        if (fitsReader && !request.force && enabled && generation == epoch && !request.isObsolete && browsing &&
+                            (!fullGallery || kotlin.math.abs(request.page.toLong() - current) <= activeOptions.ahead))
+                            reader?.also { it.display(request.page, image) }
+                        else null
+                    }
+                    // Encoding takes far longer than publishing. The index stages the bytes and guards its
+                    // own manifest, so other pages can look up or publish their results meanwhile.
+                    val output = encodeSlots.withPermit {
+                        val writer: (java.io.OutputStream) -> Unit = { encodeOverlay(result.page, it) }
+                        if (checkpoint == null) results.writeImage(key, WebpEncoder.losslessExtension(result.page), writer)
+                        else results.writePartial(key, checkpoint, writer)
+                    }
+                    resultLock.withLock {
                         val relevant = withContext(Dispatchers.Main) {
                             enabled && generation == epoch && !request.isObsolete
                         }
