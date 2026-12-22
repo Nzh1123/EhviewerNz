@@ -52,6 +52,12 @@ public final class GalleryPageRange {
         return result.toString().replaceAll("(?<=[0-9])\\s*-\\s*(?=[0-9])", "-");
     }
 
+    /** A range of zero-based pages, of which there must be at least one. */
+    public static GalleryPageRange of(BitSet pages, int totalPages) {
+        if (pages.isEmpty() || pages.length() > totalPages) throw new IllegalArgumentException();
+        return new GalleryPageRange(totalPages, pages.stream().toArray());
+    }
+
     public static GalleryPageRange all(int totalPages) { return parse("1-", totalPages); }
 
     /** Pages of either range. A null range adds nothing. */

@@ -33,4 +33,7 @@
     <string name="range_end_prompt">End of the selected pages (page %1$d)</string>
     <string name="range_end_action">Read on</string>
     <string name="range_download_following">Download the following pages</string>
+    <string name="range_select_pages">Select pages to download</string>
+    <string name="range_select_count">Selected: %1$d</string>
+    <string name="range_select_hint">Tap to select a page. Long-press another to select all pages between them.</string>
 </resources>

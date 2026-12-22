@@ -33,4 +33,7 @@
     <string name="range_end_prompt">선택한 페이지의 끝입니다(%1$d페이지)</string>
     <string name="range_end_action">계속</string>
     <string name="range_download_following">다음 페이지 다운로드</string>
+    <string name="range_select_pages">다운로드할 페이지 선택</string>
+    <string name="range_select_count">%1$d페이지 선택됨</string>
+    <string name="range_select_hint">탭하여 페이지를 선택하고 다른 페이지를 길게 누르면 그 사이를 모두 선택합니다.</string>
 </resources>

@@ -33,4 +33,7 @@
     <string name="range_end_prompt">Fin des pages sélectionnées (page %1$d)</string>
     <string name="range_end_action">Continuer</string>
     <string name="range_download_following">Télécharger les pages suivantes</string>
+    <string name="range_select_pages">Sélectionner les pages à télécharger</string>
+    <string name="range_select_count">Sélection : %1$d</string>
+    <string name="range_select_hint">Touchez une page pour la sélectionner, puis appuyez longuement sur une autre pour sélectionner toutes celles entre les deux.</string>
 </resources>

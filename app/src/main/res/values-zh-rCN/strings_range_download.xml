@@ -33,4 +33,7 @@
     <string name="range_end_prompt">已到所选页末尾（第 %1$d 页）</string>
     <string name="range_end_action">继续</string>
     <string name="range_download_following">下载后续页</string>
+    <string name="range_select_pages">选择要下载的页</string>
+    <string name="range_select_count">已选 %1$d 页</string>
+    <string name="range_select_hint">点按选择单页，再长按另一页可选中之间的所有页。</string>
 </resources>

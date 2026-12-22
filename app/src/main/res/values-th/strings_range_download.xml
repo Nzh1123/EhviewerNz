@@ -33,4 +33,7 @@
     <string name="range_end_prompt">สิ้นสุดหน้าที่เลือก (หน้า %1$d)</string>
     <string name="range_end_action">ต่อไป</string>
     <string name="range_download_following">ดาวน์โหลดหน้าถัดไป</string>
+    <string name="range_select_pages">เลือกหน้าที่จะดาวน์โหลด</string>
+    <string name="range_select_count">เลือกแล้ว %1$d หน้า</string>
+    <string name="range_select_hint">แตะเพื่อเลือกหน้า แล้วกดค้างที่อีกหน้าเพื่อเลือกทุกหน้าระหว่างกัน</string>
 </resources>

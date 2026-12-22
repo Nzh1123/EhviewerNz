@@ -33,4 +33,7 @@
     <string name="range_end_prompt">選択したページの終わりです（%1$d ページ）</string>
     <string name="range_end_action">続ける</string>
     <string name="range_download_following">続きのページをダウンロード</string>
+    <string name="range_select_pages">ダウンロードするページを選択</string>
+    <string name="range_select_count">%1$d ページを選択</string>
+    <string name="range_select_hint">タップでページを選択し、別のページを長押しするとその間をすべて選択します。</string>
 </resources>

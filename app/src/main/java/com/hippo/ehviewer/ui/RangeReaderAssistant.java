@@ -89,7 +89,7 @@ final class RangeReaderAssistant implements DownloadManager.DownloadInfoListener
                 .setAction(R.string.range_end_action, view -> choose(
                         activity.getString(R.string.range_end_prompt, next),
                         activity.getString(R.string.range_download_following),
-                        () -> RangeDownloadDialog.show(activity, gallery, manager, (next + 1) + "-" + total), next));
+                        () -> RangeDownloadDialog.show(activity, gallery, manager, (next + 1) + "-" + total, null), next));
         endPrompt.show();
     }
 

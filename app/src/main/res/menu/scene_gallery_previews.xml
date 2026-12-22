@@ -20,6 +20,19 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/action_select_pages"
+        android:title="@string/range_select_pages"
+        android:icon="@drawable/v_select_range_dark_x24"
+        app:showAsAction="ifRoom"/>
+
+    <item
+        android:id="@+id/action_download_selected"
+        android:title="@string/range_download"
+        android:icon="@drawable/v_download_dark_x24"
+        android:visible="false"
+        app:showAsAction="always"/>
+
+    <item
         android:id="@+id/action_go_to"
         android:title="@string/go_to"
         android:icon="@drawable/v_go_to_dark_x24"

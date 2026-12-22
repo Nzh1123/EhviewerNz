@@ -29,6 +29,7 @@ public final class RangeDownloadDialog {
     private final int total;
     /** Pages which are already part of the download, or null when there are none. */
     @Nullable private final GalleryPageRange current;
+    @Nullable private final Runnable onSubmitted;
     private AlertDialog dialog;
     private AppCompatEditText input;
     private TextView preview;
@@ -36,20 +37,22 @@ public final class RangeDownloadDialog {
     @Nullable private GalleryPageRange pages;
 
     private RangeDownloadDialog(Context context, GalleryInfo gallery, DownloadManager manager,
-                                int total, @Nullable GalleryPageRange current) {
+                                int total, @Nullable GalleryPageRange current, @Nullable Runnable onSubmitted) {
         this.context = context;
         this.gallery = gallery;
         this.manager = manager;
         this.total = total;
         this.current = current;
+        this.onSubmitted = onSubmitted;
     }
 
     public static void show(Context context, GalleryInfo gallery, DownloadManager manager) {
-        show(context, gallery, manager, "");
+        show(context, gallery, manager, "", null);
     }
 
-    /** Opens with the given pages already entered. */
-    static void show(Context context, GalleryInfo gallery, DownloadManager manager, String pages) {
+    /** Opens with the given pages already entered. The callback runs once they were submitted. */
+    public static void show(Context context, GalleryInfo gallery, DownloadManager manager, String pages,
+                            @Nullable Runnable onSubmitted) {
         GalleryDownloadRangeStore.get(context);
         GalleryDownloadRangeStore.Entry existing = GalleryDownloadRangeStore.peek(gallery.gid);
         int total = gallery.pages > 0 ? gallery.pages : existing != null ? existing.range().totalPages
@@ -60,7 +63,7 @@ public final class RangeDownloadDialog {
         }
         GalleryPageRange current = existing != null ? existing.range()
                 : manager.containDownloadInfo(gallery.gid) ? GalleryPageRange.all(total) : null;
-        new RangeDownloadDialog(context, gallery, manager, total, current).show(pages);
+        new RangeDownloadDialog(context, gallery, manager, total, current, onSubmitted).show(pages);
     }
 
     private void show(String initialPages) {
@@ -169,7 +172,7 @@ public final class RangeDownloadDialog {
         GalleryPageRange added = pages;
         if (added == null) return;
         withLabel(label -> manager.addPages(gallery, added, label, this::showError));
-        dialog.dismiss();
+        finish();
     }
 
     private void confirmKeep() {
@@ -182,8 +185,13 @@ public final class RangeDownloadDialog {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(context.getString(R.string.range_download_keep_action, removed), (confirmation, which) -> {
                     withLabel(label -> manager.changePageRange(gallery, kept, label, this::showError, null));
-                    dialog.dismiss();
+                    finish();
                 }).show();
+    }
+
+    private void finish() {
+        dialog.dismiss();
+        if (onSubmitted != null) onSubmitted.run();
     }
 
     /** Existing downloads keep their label, so only a new one asks for it. */

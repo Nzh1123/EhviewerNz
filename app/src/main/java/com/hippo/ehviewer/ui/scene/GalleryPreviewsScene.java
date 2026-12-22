@@ -26,6 +26,7 @@ import android.os.Bundle;
 import android.util.Pair;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -36,6 +37,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.content.res.AppCompatResources;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.hippo.easyrecyclerview.EasyRecyclerView;
@@ -53,9 +55,12 @@ import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.GalleryPreview;
 import com.hippo.ehviewer.client.data.PreviewSet;
 import com.hippo.ehviewer.client.exception.EhException;
+import com.hippo.ehviewer.dao.DownloadInfo;
+import com.hippo.ehviewer.download.GalleryDownloadRangeStore;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
+import com.hippo.ehviewer.ui.RangeDownloadDialog;
 import com.hippo.ehviewer.ui.scene.gallery.detail.GalleryPreviewsQuickActions;
 import com.hippo.ehviewer.widget.HoldThumbnailPreview;
 import com.hippo.scene.SceneFragment;
@@ -121,6 +126,12 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private int mAppliedThumbSize = Integer.MIN_VALUE;
     private int mPortraitPreviewColumns;
     private boolean mCompactPreviewGrid;
+
+    @Nullable
+    private Menu mMenu;
+    /** Pages picked for a range download, or null while tapping a preview opens the reader. */
+    @Nullable
+    private PreviewPageSelection mSelection;
 
     private boolean mHasFirstRefresh = false;
     // The detail scene already parsed page 0; the first load shows it instead of fetching it again.
@@ -228,6 +239,14 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         mRecyclerView.setOnItemClickListener(this);
         mThumbnailPreview.attachToRecyclerView(mRecyclerView);
         mRecyclerView.setOnItemLongClickListener((parent, view, position, id) -> {
+            if (mSelection != null) {
+                GalleryPreview preview = mHelper != null ? mHelper.getDataAtEx(position) : null;
+                if (preview != null) {
+                    mSelection.selectThrough(preview.getPosition());
+                    updateSelection();
+                }
+                return true;
+            }
             LoadImageView image = view.findViewById(R.id.image);
             return image != null && !image.mFailed && mThumbnailPreview.show(image);
         });
@@ -328,6 +347,7 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         mScaleGestureDetector = null;
         mLayoutManager = null;
         mAdapter = null;
+        mMenu = null;
     }
 
     @Override public void onPause() {
@@ -394,8 +414,75 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     @Override
     public void onViewCreated(View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        setTitle(R.string.gallery_previews);
-        setNavigationIcon(R.drawable.v_arrow_left_dark_x24);
+        updateSelection();
+    }
+
+    @Override
+    public void onMenuCreated(Menu menu) {
+        mMenu = menu;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (mSelection != null) {
+            setSelecting(false);
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    /** Pages of imported galleries have no online source. */
+    private boolean canSelectPages() {
+        return mGalleryInfo != null && mGalleryInfo.gid > 0 && mGalleryInfo.token != null
+                && !mGalleryInfo.token.isEmpty()
+                && !(mGalleryInfo instanceof DownloadInfo info && info.archiveUri != null);
+    }
+
+    private void setSelecting(boolean selecting) {
+        mSelection = selecting ? new PreviewPageSelection() : null;
+        updateSelection();
+    }
+
+    private void updateSelection() {
+        boolean selecting = mSelection != null;
+        int count = selecting ? mSelection.size() : 0;
+        if (count > 0) setTitle(getString(R.string.range_select_count, count));
+        else setTitle(selecting ? R.string.range_select_pages : R.string.gallery_previews);
+        setNavigationIcon(selecting ? R.drawable.v_close_dark_x24 : R.drawable.v_arrow_left_dark_x24);
+        if (mMenu != null) {
+            mMenu.findItem(R.id.action_select_pages).setVisible(!selecting && canSelectPages());
+            mMenu.findItem(R.id.action_download_selected).setVisible(count > 0);
+        }
+        if (mRecyclerView == null) return;
+        // Rebinding would load the thumbnails again.
+        for (int i = 0; i < mRecyclerView.getChildCount(); i++) {
+            RecyclerView.ViewHolder holder = mRecyclerView.getChildViewHolder(mRecyclerView.getChildAt(i));
+            GalleryPreview preview = mHelper != null ? mHelper.getDataAtEx(holder.getBindingAdapterPosition()) : null;
+            if (preview != null) bindSelection((GalleryPreviewHolder) holder, preview.getPosition());
+        }
+    }
+
+    @SuppressLint("SetTextI18n")
+    private void bindSelection(GalleryPreviewHolder holder, int page) {
+        boolean selected = mSelection != null && mSelection.contains(page);
+        holder.image.setForeground(selected
+                ? AppCompatResources.getDrawable(holder.image.getContext(), R.drawable.preview_page_selected) : null);
+        holder.itemView.setSelected(selected);
+        // Pages the gallery already has are marked, as selecting them adds nothing.
+        holder.text.setText((page + 1) + (mSelection != null && isInDownload(page) ? " ✓" : ""));
+    }
+
+    private boolean isInDownload(int page) {
+        Context context = getEHContext();
+        return context != null && mGalleryInfo != null
+                && EhApplication.getDownloadManager(context).containDownloadInfo(mGalleryInfo.gid)
+                && GalleryDownloadRangeStore.includes(mGalleryInfo.gid, page);
+    }
+
+    private void downloadSelection(Context context) {
+        if (mSelection == null || mGalleryInfo == null) return;
+        RangeDownloadDialog.show(context, mGalleryInfo, EhApplication.getDownloadManager(context),
+                mSelection.toInput(), () -> setSelecting(false));
     }
 
     @Override
@@ -412,6 +499,13 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
 
         int id = item.getItemId();
         switch (id) {
+            case R.id.action_select_pages:
+                setSelecting(true);
+                showTip(R.string.range_select_hint, LENGTH_LONG);
+                return true;
+            case R.id.action_download_selected:
+                downloadSelection(context);
+                return true;
             case R.id.action_go_to:
                 if (mHelper == null) {
                     return true;
@@ -485,7 +579,10 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         Context context = getEHContext();
         if (null != context && null != mHelper && null != mGalleryInfo) {
             GalleryPreview p = mHelper.getDataAtEx(position);
-            if (p != null) {
+            if (p != null && mSelection != null) {
+                mSelection.toggle(p.getPosition());
+                updateSelection();
+            } else if (p != null) {
                 try {
                     Intent intent = new Intent(context, GalleryActivity.class);
                     intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.PREVIEW);
@@ -530,13 +627,12 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         }
 
         @Override
-        @SuppressLint("SetTextI18n")
         public void onBindViewHolder(GalleryPreviewHolder holder, int position) {
             if (null != mHelper) {
                 GalleryPreview preview = mHelper.getDataAtEx(position);
                 if (preview != null) {
                     preview.load(holder.image);
-                    holder.text.setText(Integer.toString(preview.getPosition() + 1));
+                    bindSelection(holder, preview.getPosition());
                     holder.text.setVisibility(mCompactPreviewGrid ? View.GONE : View.VISIBLE);
                 }
             }
