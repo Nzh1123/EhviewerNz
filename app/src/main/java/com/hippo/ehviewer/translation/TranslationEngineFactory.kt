@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.translation
 
 import android.content.Context
+import com.hippo.ehviewer.translation.NativePageModelPolicy.Stage
 import com.hippo.ehviewer.translation.engine.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -48,31 +49,34 @@ object TranslationEngineFactory {
             fun releaseImages() {
                 try { detector.close() } finally { try { ocr.close() } finally { inpainter.close() } }
             }
-            val policy = NativePageModelPolicy(retainNativeModels, ::releaseImages, beforeImageStage)
+            val policy = NativePageModelPolicy(retainNativeModels, mapOf(
+                Stage.RECOGNITION to { try { detector.close() } finally { ocr.close() } },
+                Stage.LANGUAGE to beforeImageStage,
+                Stage.REMOVAL to inpainter::close))
             val guarded = object : DetailedTranslator {
                 override suspend fun translateDetailed(queries: List<String>): LlmTranslator.TranslateResult {
                     return translateDetailed(queries) { }
                 }
                 override suspend fun translateDetailed(queries: List<String>, onCompleted: suspend (Map<Int, String>) -> Unit): LlmTranslator.TranslateResult {
-                    policy.languageBoundary()
+                    policy.enter(Stage.LANGUAGE)
                     return try {
                         if (translator is DetailedTranslator) translator.translateDetailed(queries, onCompleted)
                         else LlmTranslator.TranslateResult(translator.translate(queries))
-                    } finally { policy.languageBoundary() }
+                    } finally { policy.enter(Stage.LANGUAGE) }
                 }
             }
             return ResumablePipeline(
                 detect = { page ->
-                    policy.beforeImage()
-                    try { detector.get().detect(page, pageRelevanceCheck()) } finally { policy.afterImage() }
+                    policy.enter(Stage.RECOGNITION)
+                    detector.get().detect(page, pageRelevanceCheck())
                 },
                 recognize = { page, lines ->
-                    policy.beforeImage()
-                    try { ocr.get().recognize(page, lines) } finally { policy.afterImage() }
+                    policy.enter(Stage.RECOGNITION)
+                    ocr.get().recognize(page, lines)
                 },
                 inpaint = { page, regions, mask ->
-                    policy.beforeImage()
-                    try { inpainter.get().inpaint(page, regions, mask, pageRelevanceCheck()) } finally { policy.afterImage() }
+                    policy.enter(Stage.REMOVAL)
+                    inpainter.get().inpaint(page, regions, mask, pageRelevanceCheck())
                 },
                 translator = guarded, cfg = config, release = ::releaseImages, warm = {},
                 translationIdentity = options.cacheIdentity(),

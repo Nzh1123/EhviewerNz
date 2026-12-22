@@ -91,8 +91,18 @@ class ResumablePipeline(
         } catch (error: Throwable) { detected.textMask.recycle(); throw error }
     }
 
+    /** Only the language stage. Its results stay in [prepared] for translatePrepared. */
+    suspend fun translateTexts(prepared: PreparedPage, onProgress: suspend (TranslationStage, Float) -> Unit = { _, _ -> },
+                               isRelevant: () -> Boolean = { true }) {
+        if (prepared.regions.isEmpty()) return
+        onProgress(TranslationStage.DETECT, 1f); onProgress(TranslationStage.OCR, 1f)
+        translateMissing(prepared, Metrics(prepared, true), onProgress, isRelevant)
+    }
+
+    /** With [textsReady], regions without a translation stay as they are instead of being sent again. */
     suspend fun translatePrepared(page: Bitmap, prepared: PreparedPage, reused: Boolean,
         onProgress: suspend (TranslationStage, Float) -> Unit = { _, _ -> },
+        textsReady: Boolean = false,
         isRelevant: () -> Boolean = { true }): PageResult = coroutineScope {
         val metrics = Metrics(prepared, reused)
         if (reused) {
@@ -119,7 +129,11 @@ class ResumablePipeline(
         try {
             if (!parallelImage && !parallelLayout) image.await().getOrThrow()
             val translatedAt = System.nanoTime()
-            val texts = translateMissing(prepared, metrics, onProgress, isRelevant)
+            val texts = if (textsReady && prepared.identity != null && prepared.identity == translationIdentityProvider())
+                prepared.regions.mapIndexed { index, region -> prepared.completed[index] ?: region.sourceText.also {
+                    metrics.error = "Regions without a translation"
+                } }
+            else translateMissing(prepared, metrics, onProgress, isRelevant)
             metrics.translate = elapsed(translatedAt)
             onProgress(TranslationStage.TRANSLATE, 1f)
             if (!parallelLayout) image.await().getOrThrow()

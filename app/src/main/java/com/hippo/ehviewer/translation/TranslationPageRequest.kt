@@ -11,6 +11,8 @@ internal class TranslationPageRequest(val page: Int, val force: Boolean, val res
     companion object Key : CoroutineContext.Key<TranslationPageRequest>
     val progress = TranslationPageProgress()
     var sourceName: String? = null
+    /** Null does the whole page at once. */
+    var phase: NativeStageBatch.Phase? = null
     /** Why the result of this request could not be produced, for the reader and the queue. */
     var failure: TranslationFailureDetail? = null
     var serviceFailure: ApiServiceFailure? = null

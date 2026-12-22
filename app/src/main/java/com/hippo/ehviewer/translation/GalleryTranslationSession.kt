@@ -443,8 +443,50 @@ internal class GalleryTranslationSession(
                     val memoryEpoch = TranslationRuntime.memoryEpoch
                     fun retainModels() = enabled && browsing && paused == null && generation == epoch &&
                         memoryEpoch == TranslationRuntime.memoryEpoch && canRetainModels()
+                    val batch = NativeStageBatch()
+                    fun batched() = options.backend == TranslationBackend.NATIVE_LLM && fullGallery && !pageWork.coupled &&
+                        !(browsing && reader != null) && forced.isEmpty() && restorePages.isEmpty() &&
+                        (options.source != TranslationLanguages.AUTO_SOURCE || sourceLanguage.language != null)
                     try {
+                        fun progress(request: TranslationPageRequest): suspend (TranslationStage, Float) -> Unit = { stage, fraction ->
+                            stageProgress(epoch, request, stage, fraction)
+                            if (stage == TranslationStage.TRANSLATE && fraction < 1f &&
+                                withContext(Dispatchers.Main) { TranslationTasks.scheduler.shouldYield(checkNotNull(turn)) }) {
+                                yielded.set(true)
+                                throw YieldTranslationTurn()
+                            }
+                        }
+                        /** Any problem is left to the last step, which repeats the inference and reports it. */
+                        suspend fun translateRecognized(request: TranslationPageRequest): Unit = withContext(request) {
+                            val page = request.page
+                            try {
+                                status(epoch, page, R.string.translation_working)
+                                val key = withContext(Dispatchers.Main) { batch.key(page) } ?: return@withContext
+                                val prepared = TranslationRuntime.preparedPages.take(key) ?: return@withContext
+                                try {
+                                    checkNotNull(engine).translateTexts(prepared, progress(request)) { !request.isObsolete }
+                                    withContext(Dispatchers.Main) { batch.translated(page) }
+                                } finally {
+                                    TranslationRuntime.preparedPages.put(key, prepared, resolvedOptions(options).cacheIdentity())
+                                }
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (_: YieldTranslationTurn) {
+                            } catch (_: SupersededTranslationPage) {
+                            } catch (error: Exception) {
+                                android.util.Log.w("GalleryTranslation",
+                                    "Page ${page + 1} failed in its batch (${error.javaClass.simpleName})")
+                            } catch (_: OutOfMemoryError) {
+                                TranslationRuntime.trimMemory()
+                            } finally {
+                                withContext(NonCancellable + Dispatchers.Main) {
+                                    status(epoch, page, R.string.translation_waiting)
+                                    finishRequest(epoch, request)
+                                }
+                            }
+                        }
                         suspend fun process(request: TranslationPageRequest): Unit = withContext(request) {
+                            if (request.phase == NativeStageBatch.Phase.TRANSLATE) return@withContext translateRecognized(request)
                             val pageJob = currentCoroutineContext().job
                             val page = request.page
                             var imageReservation = 0L
@@ -603,14 +645,7 @@ internal class GalleryTranslationSession(
                                 val reused = prepared != null
                                 var retainPreparation = true
                                 try {
-                                    val report: suspend (TranslationStage, Float) -> Unit = { stage, fraction ->
-                                        stageProgress(epoch, request, stage, fraction)
-                                        if (stage == TranslationStage.TRANSLATE && fraction < 1f &&
-                                            withContext(Dispatchers.Main) { TranslationTasks.scheduler.shouldYield(checkNotNull(turn)) }) {
-                                            yielded.set(true)
-                                            throw YieldTranslationTurn()
-                                        }
-                                    }
+                                    val report = progress(request)
                                     // Retain completed native outputs even if the reader is disabled mid-call.
                                     if (prepared == null) prepared = withContext(NonCancellable) {
                                         // Network requests can overlap; heavy image stages cannot multiply
@@ -665,9 +700,19 @@ internal class GalleryTranslationSession(
                                         yielded.set(true)
                                         throw YieldTranslationTurn()
                                     }
+                                    if (request.phase == NativeStageBatch.Phase.RECOGNIZE && prepared!!.regions.isNotEmpty()) {
+                                        val size = prepared!!.byteCount
+                                        withContext(Dispatchers.Main) { batch.recognized(page, preparationKey, size) }
+                                        status(epoch, page, R.string.translation_waiting)
+                                        return@withContext
+                                    }
+                                    val textsReady = request.phase == NativeStageBatch.Phase.FINISH &&
+                                        withContext(Dispatchers.Main) { batch.isTranslated(page) }
                                     val saved = finishTranslation(epoch, request, key, pageOptions, bitmap,
                                         resume = { prepared?.translationResume(pageOptions.cacheIdentity())?.takeIf { it.missingCount > 0 } }) {
-                                        activeEngine.translatePrepared(bitmap, prepared, reused, report) { !request.isObsolete }
+                                        activeEngine.translatePrepared(bitmap, prepared, reused, report, textsReady) {
+                                            !request.isObsolete
+                                        }
                                     }
                                     retainPreparation = !saved || prepared?.translationResume(pageOptions.cacheIdentity())?.missingCount?.let { it > 0 } == true
                                     ensureActive()
@@ -717,7 +762,9 @@ internal class GalleryTranslationSession(
                                 }
                                 withContext(NonCancellable + Dispatchers.Main) {
                                     finishRequest(epoch, request)
-                                    TranslationTasks.scheduler.pageFinished(checkNotNull(turn))
+                                    // A batch counts its pages once, so an equal queue cannot split its stages.
+                                    if (request.phase != NativeStageBatch.Phase.RECOGNIZE)
+                                        TranslationTasks.scheduler.pageFinished(checkNotNull(turn))
                                 }
                             }
                         }
@@ -738,7 +785,11 @@ internal class GalleryTranslationSession(
                                 if (pageWork.coupled && selected == null) {
                                     yielded.set(true)
                                     null
-                                } else nextRequest(selected)
+                                } else if (batched()) nextBatchRequest(batch)
+                                else {
+                                    batch.clear()
+                                    nextRequest(selected)
+                                }
                             }
                         }, process = ::process)
                     } catch (cancel: CancellationException) {
@@ -869,6 +920,21 @@ internal class GalleryTranslationSession(
     }
 
     private fun nextRequest(): TranslationPageRequest? = nextRequest(null)
+
+    /** Pages of the batch are unfinished, so the ordinary order would offer the first of them again. */
+    internal fun nextBatchRequest(batch: NativeStageBatch): TranslationPageRequest? {
+        while (true) {
+            val step = batch.next { waiting ->
+                candidates().firstOrNull { it !in waiting && pageWork.admits(GalleryPageWork.Stage.TRANSLATION, it) && !isPageSettled(it) }
+            } ?: return null
+            nextRequest(step.page)?.let { request ->
+                request.phase = step.phase
+                return request
+            }
+            // Settled or refused meanwhile. Without a page left to recognize this ends as well.
+            if (step.phase == NativeStageBatch.Phase.RECOGNIZE) return null
+        }
+    }
 
     private fun nextRequest(selectedPage: Int?): TranslationPageRequest? {
         if (!enabled || paused != null) return null
