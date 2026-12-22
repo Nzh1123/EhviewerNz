@@ -3,6 +3,8 @@ package com.hippo.ehviewer.ui;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Paint;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
@@ -22,6 +24,7 @@ import androidx.core.widget.NestedScrollView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.ChipGroup;
 import com.hippo.android.resource.AttrResources;
+import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.download.DownloadManager;
@@ -44,6 +47,8 @@ public final class RangeDownloadDialog {
     @Nullable private final Runnable onSubmitted;
     private AlertDialog dialog;
     private PageRangeBar bar;
+    /** Continues from the reading page, above which it is placed. */
+    private MaterialButton from;
     private EditText input;
     private View reset;
     /** The entered pages and the ones to be deleted, one bubble per part which is changed alike. */
@@ -116,24 +121,10 @@ public final class RangeDownloadDialog {
         };
         bubbleScroll.addView(bubbles, new ViewGroup.LayoutParams(-1, -2));
         content.addView(bubbleScroll, content.indexOfChild(input) + 1, new LinearLayout.LayoutParams(-1, -2));
-        int reading = readingPage();
-        boolean started = reading > 0 && reading < total;
         bar = content.findViewById(R.id.range_download_bar);
-        bar.setGallery(total, started ? reading + 1 : 0);
-        if (current == null) showOption(content.findViewById(R.id.range_download_all), 0,
-                context.getString(R.string.range_download_option_all), () -> enter(GalleryPageRange.all(total)));
-        MaterialButton from = content.findViewById(R.id.range_download_from);
-        if (started && (current == null || !current.isFull())) showOption(from, reading,
-                context.getString(R.string.range_download_option_from, reading + 1),
-                () -> enter(GalleryPageRange.parse((reading + 1) + "-", total).union(enteredPages())));
-        else if (started) {
-            // Nothing is left to download, so this only marks the page.
-            from.setText(GalleryPageRange.label(reading, reading));
-            from.setStrokeWidth(0);
-            from.setClickable(false);
-            from.setFocusable(false);
-            from.setVisibility(View.VISIBLE);
-        }
+        from = content.findViewById(R.id.range_download_from);
+        Integer fullPage = SpiderQueen.peekStartPage(gallery.gid);
+        showReadingPage(fullPage != null ? fullPage : 0);
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
@@ -148,15 +139,47 @@ public final class RangeDownloadDialog {
             update();
         });
         dialog.show();
+        if (fullPage == null) loadFullReadingPage();
     }
 
-    /** Offers all pages from the given, zero-based one on. The button shows them, the description says it in words. */
-    private void showOption(Button option, int first, String description, Runnable action) {
-        option.setText(GalleryPageRange.label(first, total - 1));
-        option.setContentDescription(description);
-        TooltipCompat.setTooltipText(option, description);
-        option.setOnClickListener(view -> action.run());
-        option.setVisibility(View.VISIBLE);
+    /** The full gallery's progress is on the disk until something has looked it up. */
+    private void loadFullReadingPage() {
+        Context application = context.getApplicationContext();
+        Handler handler = new Handler(Looper.getMainLooper());
+        EhApplication.getExecutorService(application).execute(() -> {
+            int page = SpiderQueen.findStartPage(application, gallery.gid);
+            handler.post(() -> {
+                if (dialog.isShowing()) showReadingPage(page);
+            });
+        });
+    }
+
+    /**
+     * The range and the full gallery keep separate progress, both as zero-based pages of the full
+     * gallery. The one which got further counts.
+     */
+    private void showReadingPage(int fullPage) {
+        GalleryDownloadRangeStore.Entry entry = GalleryDownloadRangeStore.peek(gallery.gid);
+        int reading = Math.max(fullPage, entry != null ? entry.readingPage() : 0);
+        boolean started = reading > 0 && reading < total;
+        bar.setGallery(total, started ? reading + 1 : 0);
+        if (!started) return;
+        if (current == null || !current.isFull()) {
+            // The button shows the pages, the description says it in words.
+            String description = context.getString(R.string.range_download_option_from, reading + 1);
+            from.setText(GalleryPageRange.label(reading, total - 1));
+            from.setContentDescription(description);
+            TooltipCompat.setTooltipText(from, description);
+            from.setOnClickListener(view -> enter(
+                    GalleryPageRange.parse((reading + 1) + "-", total).union(enteredPages())));
+        } else {
+            // Nothing is left to download, so this only marks the page.
+            from.setText(GalleryPageRange.label(reading, reading));
+            from.setStrokeWidth(0);
+            from.setClickable(false);
+            from.setFocusable(false);
+        }
+        from.setVisibility(View.VISIBLE);
     }
 
     private void enter(@Nullable GalleryPageRange range) {
@@ -167,13 +190,6 @@ public final class RangeDownloadDialog {
     /** Parts which are still being typed do not take the finished ones away. */
     @Nullable private GalleryPageRange enteredPages() {
         return GalleryPageRange.parseValidParts(input.getText().toString(), total);
-    }
-
-    private int readingPage() {
-        GalleryDownloadRangeStore.Entry entry = GalleryDownloadRangeStore.peek(gallery.gid);
-        if (entry != null && entry.readingPage() > 0) return entry.readingPage();
-        Integer page = SpiderQueen.peekStartPage(gallery.gid);
-        return page != null ? page : 0;
     }
 
     private void update() {

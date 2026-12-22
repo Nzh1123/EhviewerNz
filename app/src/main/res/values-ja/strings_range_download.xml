@@ -10,7 +10,6 @@
     <string name="range_download_missing_pages">ギャラリーのページ数をまだ読み込んでいません。少し待って再試行してください。</string>
     <string name="range_download_no_pages">この範囲に閲覧可能なダウンロード済みページがありません。</string>
     <string name="range_reader_progress">%1$d/%2$d · ページ %3$d/%4$d</string>
-    <string name="range_download_option_all">全ページ</string>
     <string name="range_download_option_from">%1$d ページ以降</string>
     <string name="range_page_missing">未ダウンロードのページです。タップして選択</string>
     <string name="range_page_missing_title">%1$d ページは未ダウンロードです</string>

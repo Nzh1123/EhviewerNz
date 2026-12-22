@@ -40,20 +40,6 @@
         android:singleLine="true"
         app:backgroundTint="@color/range_download_input" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/range_download_all"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minWidth="0dp"
-        android:minHeight="48dp"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:visibility="gone"
-        app:icon="@drawable/v_check_all_x16"
-        app:iconPadding="6dp"
-        app:iconSize="18dp" />
-
     <!-- Described as a whole, in words. -->
     <LinearLayout
         android:id="@+id/range_download_stats"

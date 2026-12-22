@@ -10,7 +10,6 @@
     <string name="range_download_missing_pages">画廊页数尚未加载，请稍后重试。</string>
     <string name="range_download_no_pages">此区间暂无可读取的已下载图片。</string>
     <string name="range_reader_progress">%1$d/%2$d · p%3$d/%4$d</string>
-    <string name="range_download_option_all">全部页</string>
     <string name="range_download_option_from">第 %1$d 页起</string>
     <string name="range_page_missing">此页尚未下载，点按选择操作</string>
     <string name="range_page_missing_title">第 %1$d 页尚未下载</string>

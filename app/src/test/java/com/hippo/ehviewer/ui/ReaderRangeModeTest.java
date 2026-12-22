@@ -86,7 +86,8 @@ public class ReaderRangeModeTest {
         work.clear(); changed = false; submitted = null; downloaded = true;
     }
     @After public void cleanup() {
-        com.hippo.ehviewer.spider.SpiderQueen.recordReadingProgress(9001, 0);
+        ReflectionHelpers.<android.util.LruCache<?, ?>>getStaticField(
+                com.hippo.ehviewer.spider.SpiderQueen.class, "sStartPages").evictAll();
         if (ShadowDialog.getLatestDialog() != null) ShadowDialog.getLatestDialog().dismiss();
         work.clear(); Shadows.shadowOf(Looper.getMainLooper()).idle();
         ReflectionHelpers.setStaticField(GalleryDownloadRangeStore.class, "instance", null);
@@ -273,7 +274,6 @@ public class ReaderRangeModeTest {
         View reset = content.findViewById(R.id.range_download_reset);
         assertEquals("重置", reset.getContentDescription());
         assertFalse(reset.isEnabled());
-        assertEquals(View.GONE, content.findViewById(R.id.range_download_all).getVisibility());
         TextView from = content.findViewById(R.id.range_download_from);
         assertEquals("20-30", from.getText().toString());
         assertEquals("第 20 页起", from.getContentDescription());
@@ -288,12 +288,8 @@ public class ReaderRangeModeTest {
         store.remove(info.gid); downloaded = false;
         content = rangeDialog(reader).getWindow().getDecorView();
         assertEquals("", findInput(content).getText().toString());
-        TextView all = content.findViewById(R.id.range_download_all);
-        assertEquals("1-30", all.getText().toString());
-        assertEquals("全部页", all.getContentDescription());
         assertEquals("0 / 30", stats(content));
-        all.performClick();
-        assertEquals("1-30", findInput(content).getText().toString());
+        findInput(content).setText("1-30");
         content.findViewById(R.id.range_download_reset).performClick();
         assertEquals("", findInput(content).getText().toString());
     }
@@ -343,6 +339,32 @@ public class ReaderRangeModeTest {
         }
         assertEquals("Cut off instead of squeezed", widths[0], widths[1]);
         assertTrue(total.getLeft() < 0);
+    }
+    @Test public void theFurtherOneOfRangeAndFullProgressIsOffered() {
+        TestReader reader = reader(false);
+        store.saveReadingPage(info.gid, 19);
+        com.hippo.ehviewer.spider.SpiderQueen.recordReadingProgress(info.gid, 24);
+        AlertDialog dialog = rangeDialog(reader);
+        assertEquals("25-30", ((TextView) dialog.findViewById(R.id.range_download_from)).getText().toString());
+        dialog.dismiss();
+        com.hippo.ehviewer.spider.SpiderQueen.recordReadingProgress(info.gid, 11);
+        dialog = rangeDialog(reader);
+        assertEquals("20-30", ((TextView) dialog.findViewById(R.id.range_download_from)).getText().toString());
+    }
+    @Test public void fullProgressWhichIsNotInMemoryIsLookedUp() {
+        TestReader reader = reader(false);
+        store.saveReadingPage(info.gid, 9);
+        work.clear();
+        AlertDialog dialog = rangeDialog(reader);
+        TextView from = dialog.findViewById(R.id.range_download_from);
+        assertEquals("10-30", from.getText().toString());
+        assertEquals(1, work.size());
+        com.hippo.ehviewer.spider.SpiderQueen.recordReadingProgress(info.gid, 24);
+        work.remove().run();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("25-30", from.getText().toString());
+        from.performClick();
+        assertEquals("10,20,25-30", findInput(dialog.getWindow().getDecorView()).getText().toString());
     }
     @Test public void aFullDownloadOnlyMarksTheReadingPage() {
         TestReader reader = reader(false);
