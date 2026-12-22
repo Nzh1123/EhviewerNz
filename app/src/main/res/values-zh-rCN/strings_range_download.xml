@@ -11,21 +11,8 @@
     <string name="range_download_missing_pages">画廊页数尚未加载，请稍后重试。</string>
     <string name="range_download_no_pages">此区间暂无可读取的已下载图片。</string>
     <string name="range_reader_progress">%1$d/%2$d · p%3$d/%4$d</string>
-    <string name="range_download_summary">共 %1$d 页</string>
-    <string name="range_download_summary_range">共 %1$d 页 · 已选 %2$s</string>
-    <string name="range_download_summary_full">共 %1$d 页 · 已按完整画廊下载</string>
-    <string name="range_download_add_preview">新增 %1$d 页，完成后共 %2$d 页。已下载的页会保留。</string>
-    <string name="range_download_add_full">新增 %1$d 页，完成后即为完整画廊。</string>
-    <string name="range_download_nothing_new">这些页已在下载范围内。</string>
-    <string name="range_download_action">下载 %1$d 页</string>
-    <string name="range_download_keep">仅保留这些页</string>
-    <string name="range_download_keep_message">保留：%1$s\n移除：%2$d 页\n\n被移除页面已下载的图片及其翻译、超分结果会被删除，再次阅读需要重新下载。</string>
-    <string name="range_download_keep_new">同时下载新增的 %1$d 页。</string>
-    <string name="range_download_keep_action">移除 %1$d 页</string>
     <string name="range_download_option_all">全部页</string>
-    <string name="range_download_option_remaining">剩余 %1$d 页</string>
     <string name="range_download_option_from">第 %1$d 页起</string>
-    <string name="range_download_option_selected">已选页</string>
     <string name="range_page_missing">此页尚未下载，点按选择操作</string>
     <string name="range_page_missing_title">第 %1$d 页尚未下载</string>
     <string name="range_resume_download">继续下载</string>
@@ -36,4 +23,12 @@
     <string name="range_select_pages">选择要下载的页</string>
     <string name="range_select_count">已选 %1$d 页</string>
     <string name="range_select_hint">点按选择单页，再长按另一页可选中之间的所有页。</string>
+    <string name="range_download_summary">画廊共 %1$d 页</string>
+    <string name="range_download_change_none">共 %1$d 页。</string>
+    <string name="range_download_change_add">新增 %1$d 页，共 %2$d 页。</string>
+    <string name="range_download_change_remove">删除 %1$d 页，共 %2$d 页。</string>
+    <string name="range_download_change_both">删除 %1$d 页，新增 %2$d 页，共 %3$d 页。</string>
+    <string name="range_download_reset">重置</string>
+    <string name="range_download_remove_message">删除 %1$d 页已下载的图片及其翻译、超分结果？</string>
+    <string name="range_download_remove_action">删除</string>
 </resources>

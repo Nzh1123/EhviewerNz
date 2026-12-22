@@ -26,9 +26,7 @@ public class GalleryPageRangeTest {
         }
         assertEquals("1-5,25-30", GalleryPageRange.parse("-5 25-", 30).toString());
     }
-    @Test public void complementAndListLabelDescribeTheRange() {
-        assertEquals("4-9,21-30", GalleryPageRange.parse("1-3,10-20", 30).complement().toString());
-        assertNull(GalleryPageRange.all(30).complement());
+    @Test public void listLabelDescribesTheRange() {
         assertEquals("1-3,10", GalleryPageRange.parse("1-3,10", 30).toShortString());
         assertEquals("1-3,10,…", GalleryPageRange.parse("1-3,10,20-25,28", 30).toShortString());
     }

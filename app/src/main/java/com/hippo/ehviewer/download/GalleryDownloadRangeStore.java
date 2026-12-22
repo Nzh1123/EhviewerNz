@@ -213,31 +213,6 @@ public final class GalleryDownloadRangeStore {
         } finally { write.unlock(); }
     }
 
-    /** Worker only; adds pages to the download without deleting or rereading the existing ones. */
-    public void add(GalleryInfo gallery, GalleryPageRange pages) throws Exception {
-        ReentrantReadWriteLock.WriteLock write = lock(gallery.gid).writeLock();
-        write.lockInterruptibly();
-        try {
-            UniFile directory = openDirectory(gallery);
-            Entry previous = peek(gallery.gid);
-            GalleryPageRange range = pages.union(previous != null ? previous.range : null);
-            // Images left behind by a removed download record are kept as well.
-            if (previous == null) range = range.union(existingPages(directory, range.totalPages));
-            if (range.isFull()) {
-                removeRange(gallery.gid, directory);
-            } else if (previous != null && previous.pending) {
-                // The interrupted edit may still have deselected pages to delete.
-                replaceRange(gallery.gid, directory, range);
-            } else {
-                Entry next = new Entry(range, previous != null ? previous.readingPage : 0, false);
-                save(gallery.gid, new Entry(range, next.readingPage, true));
-                writeSidecar(directory, gallery.gid, next);
-                save(gallery.gid, next);
-                changed(gallery.gid);
-            }
-        } finally { write.unlock(); }
-    }
-
     private static UniFile openDirectory(GalleryInfo gallery) throws IOException {
         UniFile directory = SpiderDen.getGalleryDownloadDir(gallery);
         if (directory == null || !directory.ensureDir()) throw new IOException("Download directory unavailable");
@@ -255,15 +230,6 @@ public final class GalleryDownloadRangeStore {
         String name = file.getName();
         return name != null && name.matches("[0-9]{8}\\.(?i:jpg|jpeg|png|gif|webp)")
                 ? Integer.parseInt(name.substring(0, 8)) - 1 : -1;
-    }
-
-    @Nullable private static GalleryPageRange existingPages(UniFile directory, int totalPages) throws IOException {
-        StringBuilder pages = new StringBuilder();
-        for (UniFile file : listFiles(directory)) {
-            int page = imagePage(file);
-            if (page >= 0 && page < totalPages) pages.append(pages.length() > 0 ? "," : "").append(page + 1);
-        }
-        return pages.length() > 0 ? GalleryPageRange.parse(pages.toString(), totalPages) : null;
     }
 
     private void removeRange(long gid, UniFile directory) throws IOException {
@@ -294,13 +260,19 @@ public final class GalleryDownloadRangeStore {
         Entry next = new Entry(range, previous != null ? previous.readingPage : 0, true);
         save(gid, next);
         writeSidecar(directory, gid, next);
-        for (UniFile file : listFiles(directory)) {
-            int page = imagePage(file);
-            if (page < 0) continue;
-            if ((!range.contains(page) || !SpiderDen.isReadableImage(file)) && !file.delete())
-                throw new IOException("Unable to remove page " + (page + 1));
+        // Checking every image is slow, so it is left out when pages were merely added. Repeating a
+        // range does check them, and an interrupted edit may still have deselected pages to delete.
+        boolean onlyAdds = previous != null && !previous.pending
+                && previous.range.countMissingFrom(range) == 0 && range.countMissingFrom(previous.range) > 0;
+        if (!onlyAdds) {
+            for (UniFile file : listFiles(directory)) {
+                int page = imagePage(file);
+                if (page < 0) continue;
+                if ((!range.contains(page) || !SpiderDen.isReadableImage(file)) && !file.delete())
+                    throw new IOException("Unable to remove page " + (page + 1));
+            }
+            com.hippo.ehviewer.gallery.RangeDownloadProcessing.prune(application, gid, directory, range.pages());
         }
-        com.hippo.ehviewer.gallery.RangeDownloadProcessing.prune(application, gid, directory, range.pages());
         next = new Entry(range, next.readingPage, false);
         writeSidecar(directory, gid, next);
         save(gid, next);

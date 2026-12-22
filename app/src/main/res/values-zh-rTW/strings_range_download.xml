@@ -11,21 +11,8 @@
     <string name="range_download_missing_pages">尚未載入畫廊總頁數，請稍後重試。</string>
     <string name="range_download_no_pages">此區間沒有可閱讀的已下載頁面。</string>
     <string name="range_reader_progress">%1$d/%2$d · 原頁碼 %3$d/%4$d</string>
-    <string name="range_download_summary">共 %1$d 頁</string>
-    <string name="range_download_summary_range">共 %1$d 頁 · 已選 %2$s</string>
-    <string name="range_download_summary_full">共 %1$d 頁 · 已按完整畫廊下載</string>
-    <string name="range_download_add_preview">新增 %1$d 頁，完成後共 %2$d 頁。已下載的頁面會保留。</string>
-    <string name="range_download_add_full">新增 %1$d 頁，完成後即為完整畫廊。</string>
-    <string name="range_download_nothing_new">這些頁面已在下載範圍內。</string>
-    <string name="range_download_action">下載 %1$d 頁</string>
-    <string name="range_download_keep">僅保留這些頁</string>
-    <string name="range_download_keep_message">保留：%1$s\n移除：%2$d 頁\n\n被移除頁面已下載的圖片及其翻譯、超解析度結果會被刪除，再次閱讀需要重新下載。</string>
-    <string name="range_download_keep_new">同時下載新增的 %1$d 頁。</string>
-    <string name="range_download_keep_action">移除 %1$d 頁</string>
     <string name="range_download_option_all">全部頁面</string>
-    <string name="range_download_option_remaining">剩餘 %1$d 頁</string>
     <string name="range_download_option_from">第 %1$d 頁起</string>
-    <string name="range_download_option_selected">已選頁面</string>
     <string name="range_page_missing">此頁尚未下載，點按選擇操作</string>
     <string name="range_page_missing_title">第 %1$d 頁尚未下載</string>
     <string name="range_resume_download">繼續下載</string>
@@ -36,4 +23,12 @@
     <string name="range_select_pages">選擇要下載的頁面</string>
     <string name="range_select_count">已選 %1$d 頁</string>
     <string name="range_select_hint">點按選擇單頁，再長按另一頁可選取之間的所有頁面。</string>
+    <string name="range_download_summary">畫廊共 %1$d 頁</string>
+    <string name="range_download_change_none">共 %1$d 頁。</string>
+    <string name="range_download_change_add">新增 %1$d 頁，共 %2$d 頁。</string>
+    <string name="range_download_change_remove">刪除 %1$d 頁，共 %2$d 頁。</string>
+    <string name="range_download_change_both">刪除 %1$d 頁，新增 %2$d 頁，共 %3$d 頁。</string>
+    <string name="range_download_reset">重設</string>
+    <string name="range_download_remove_message">刪除 %1$d 頁已下載的圖片及其翻譯、超分結果？</string>
+    <string name="range_download_remove_action">刪除</string>
 </resources>

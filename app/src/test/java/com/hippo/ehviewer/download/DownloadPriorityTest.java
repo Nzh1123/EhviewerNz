@@ -181,7 +181,7 @@ public class DownloadPriorityTest {
         DownloadInfo gallery = new DownloadInfo(9);
         gallery.token = "token"; gallery.title = "New"; gallery.pages = 30;
         List<String> errors = new java.util.ArrayList<>();
-        manager.addPages(gallery, GalleryPageRange.parse("1-5", 30), null, errors::add);
+        manager.changePageRange(gallery, GalleryPageRange.parse("1-5", 30), null, errors::add, null);
         assertNotNull(manager.getDownloadInfo(9));
         finishEdit(9);
         assertEquals(1, errors.size());

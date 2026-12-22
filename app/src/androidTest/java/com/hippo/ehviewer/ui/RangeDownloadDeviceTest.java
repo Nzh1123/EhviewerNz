@@ -214,7 +214,7 @@ public class RangeDownloadDeviceTest {
 
             onMain(() -> RangeDownloadDialog.show(reader, info, manager));
             phase = "edit range while reading";
-            editInput("", "10,20,25");
+            editInput("10-11,20,30", "10,20,25");
             keepOnly(reader, 2);
             await(() -> completed(3) && rangeAt(1, 19, 3));
             assertNull(SpiderDen.findImageFile(directory, 10));
@@ -227,7 +227,7 @@ public class RangeDownloadDeviceTest {
             await(() -> fullAt(19));
             onMain(() -> RangeDownloadDialog.show(reader, info, manager));
             phase = "edit range while full reader remains active";
-            editInput("", "10,20,26");
+            editInput("10,20,25", "10,20,26");
             keepOnly(reader, 1);
             await(() -> completed(3) && fullAt(19));
             assertNotNull(SpiderDen.findImageFile(directory, 25));
@@ -237,9 +237,9 @@ public class RangeDownloadDeviceTest {
 
             phase = "add pages while reading";
             onMain(() -> RangeDownloadDialog.show(reader, info, manager));
-            editInput("", "9-11");
+            editInput("10,20,26", "9-11,20,26");
             screenshot("range-dialog-add.png");
-            click(reader.getString(R.string.range_download_action, 2));
+            click(reader.getString(android.R.string.ok));
             await(() -> completed(5) && rangeAt(3, 19, 5));
             assertEquals("9-11,20,26", GalleryDownloadRangeStore.peek(info.gid).range().toString());
             for (int page : new int[]{8, 9, 10, 19, 25}) assertNotNull(SpiderDen.findImageFile(directory, page));
@@ -322,9 +322,9 @@ public class RangeDownloadDeviceTest {
         onMain(() -> assertEquals(main.getString(R.string.range_select_count, 5), previewToolbar().getTitle().toString()));
         screenshot("previews-selection.png");
         onMain(() -> assertTrue(previewToolbar().getMenu().performIdentifierAction(R.id.action_download_selected, 0)));
-        editInput("1-5", "1-5");
+        editInput("1-5,10-11,20,30", "1-5,10-11,20,30");
         screenshot("previews-dialog.png");
-        click(main.getString(R.string.range_download_action, 5));
+        click(main.getString(android.R.string.ok));
         await(() -> completed(9));
         assertEquals("1-5,10-11,20,30", GalleryDownloadRangeStore.peek(info.gid).range().toString());
         onMain(() -> assertEquals(main.getString(R.string.gallery_previews), previewToolbar().getTitle().toString()));
@@ -374,7 +374,7 @@ public class RangeDownloadDeviceTest {
         screenshot("range-end-choices.png");
         click(reader.getString(R.string.range_download_following));
         SystemClock.sleep(400);
-        editInput("31-36", "31-36");
+        editInput("10-11,20,30-36", "10-11,20,30-36");
         screenshot("range-end-dialog.png");
         click(reader.getString(android.R.string.cancel));
         onMain(() -> ((GalleryView) field(reader, "mGalleryView")).setCurrentPage(2));
@@ -487,8 +487,12 @@ public class RangeDownloadDeviceTest {
         fail("No page-range input field");
     }
     private void keepOnly(Activity activity, int removed) {
-        click(activity.getString(R.string.range_download_keep));
-        click(activity.getString(R.string.range_download_keep_action, removed));
+        click(activity.getString(android.R.string.ok));
+        SystemClock.sleep(400);
+        AccessibilityNodeInfo root = in.getUiAutomation().getRootInActiveWindow();
+        assertFalse(root.findAccessibilityNodeInfosByText(
+                activity.getString(R.string.range_download_remove_message, removed)).isEmpty());
+        click(activity.getString(R.string.range_download_remove_action));
     }
     private void click(String text) {
         long deadline = SystemClock.elapsedRealtime() + 3000;

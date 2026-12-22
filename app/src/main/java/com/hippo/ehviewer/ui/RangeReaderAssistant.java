@@ -112,8 +112,8 @@ final class RangeReaderAssistant implements DownloadManager.DownloadInfoListener
                     .putExtra(DownloadService.KEY_LABEL, info.label));
         } else if (entry != null) {
             CommonOperations.selectDownloadLabel(activity, manager, false,
-                    label -> manager.addPages(gallery, entry.range(), label,
-                            error -> Toast.makeText(activity, error, Toast.LENGTH_LONG).show()));
+                    label -> manager.changePageRange(gallery, entry.range(), label,
+                            error -> Toast.makeText(activity, error, Toast.LENGTH_LONG).show(), null));
         }
     }
 

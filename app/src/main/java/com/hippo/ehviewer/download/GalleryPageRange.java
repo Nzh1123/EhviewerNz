@@ -1,7 +1,9 @@
 package com.hippo.ehviewer.download;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.List;
 
 /** Immutable, zero-based source pages. User input/output is one-based. */
 public final class GalleryPageRange {
@@ -18,25 +20,42 @@ public final class GalleryPageRange {
      * Chinese and Japanese keyboards produce them in place of the ASCII ones.
      */
     public static GalleryPageRange parse(String input, int totalPages) {
+        GalleryPageRange result = parse(input, totalPages, false);
+        if (result == null) throw new IllegalArgumentException();
+        return result;
+    }
+
+    /** The valid parts of an input which may still be incomplete, or null if there are none. */
+    public static GalleryPageRange parseValidParts(String input, int totalPages) {
+        return parse(input, totalPages, true);
+    }
+
+    private static GalleryPageRange parse(String input, int totalPages, boolean skipInvalid) {
         if (totalPages <= 0 || input == null) throw new IllegalArgumentException();
         BitSet selected = new BitSet();
         for (String part : normalize(input).split("[,\\s]+")) {
             if (part.isEmpty()) continue;
-            if (!part.matches("[0-9]+|[0-9]+-[0-9]*|-[0-9]+")) throw new IllegalArgumentException();
             try {
-                int dash = part.indexOf('-');
-                int first, last;
-                if (dash < 0) first = last = Integer.parseInt(part);
-                else {
-                    first = dash == 0 ? 1 : Integer.parseInt(part.substring(0, dash));
-                    last = dash == part.length() - 1 ? totalPages : Integer.parseInt(part.substring(dash + 1));
-                }
-                if (first < 1 || last < first || last > totalPages) throw new IllegalArgumentException();
-                selected.set(first - 1, last);
-            } catch (NumberFormatException e) { throw new IllegalArgumentException(e); }
+                select(selected, part, totalPages);
+            } catch (IllegalArgumentException e) {
+                if (!skipInvalid) throw e;
+            }
         }
-        if (selected.isEmpty()) throw new IllegalArgumentException();
-        return new GalleryPageRange(totalPages, selected.stream().toArray());
+        return selected.isEmpty() ? null : new GalleryPageRange(totalPages, selected.stream().toArray());
+    }
+
+    /** Throws IllegalArgumentException, of which NumberFormatException is one, for an invalid part. */
+    private static void select(BitSet selected, String part, int totalPages) {
+        if (!part.matches("[0-9]+|[0-9]+-[0-9]*|-[0-9]+")) throw new IllegalArgumentException();
+        int dash = part.indexOf('-');
+        int first, last;
+        if (dash < 0) first = last = Integer.parseInt(part);
+        else {
+            first = dash == 0 ? 1 : Integer.parseInt(part.substring(0, dash));
+            last = dash == part.length() - 1 ? totalPages : Integer.parseInt(part.substring(dash + 1));
+        }
+        if (first < 1 || last < first || last > totalPages) throw new IllegalArgumentException();
+        selected.set(first - 1, last);
     }
 
     private static String normalize(String input) {
@@ -76,12 +95,22 @@ public final class GalleryPageRange {
         return missing.cardinality();
     }
 
-    /** The other pages of the gallery, or null if there are none. */
-    public GalleryPageRange complement() {
-        if (isFull()) return null;
-        BitSet others = bits();
-        others.flip(0, totalPages);
-        return new GalleryPageRange(totalPages, others.stream().toArray());
+    /** Contiguous pages which are either all in another range or all outside it. */
+    public record Part(int first, int last, boolean shared) {
+        @Override public String toString() { return first == last ? "" + (first + 1) : (first + 1) + "-" + (last + 1); }
+    }
+
+    /** This range in page order, split wherever the other one begins or ends. */
+    public List<Part> partsAgainst(GalleryPageRange other) {
+        List<Part> result = new ArrayList<>();
+        for (int i = 0; i < pages.length; i++) {
+            int first = pages[i], last = first;
+            boolean shared = other != null && other.contains(first);
+            while (i + 1 < pages.length && pages[i + 1] == last + 1
+                    && shared == (other != null && other.contains(last + 1))) last = pages[++i];
+            result.add(new Part(first, last, shared));
+        }
+        return result;
     }
 
     /** A range of every page is an ordinary full download. */

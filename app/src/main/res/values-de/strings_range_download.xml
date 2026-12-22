@@ -11,21 +11,8 @@
     <string name="range_download_missing_pages">Die Seitenzahl der Galerie wurde noch nicht geladen. Bitte gleich erneut versuchen.</string>
     <string name="range_download_no_pages">Keine lesbaren heruntergeladenen Seiten in diesem Bereich.</string>
     <string name="range_reader_progress">%1$d/%2$d · S. %3$d/%4$d</string>
-    <string name="range_download_summary">Seiten insgesamt: %1$d</string>
-    <string name="range_download_summary_range">Seiten insgesamt: %1$d · Ausgewählt: %2$s</string>
-    <string name="range_download_summary_full">Seiten insgesamt: %1$d · Download der gesamten Galerie</string>
-    <string name="range_download_add_preview">Neue Seiten: %1$d · Danach insgesamt: %2$d. Bereits heruntergeladene Seiten bleiben erhalten.</string>
-    <string name="range_download_add_full">Neue Seiten: %1$d. Damit ist die Galerie vollständig.</string>
-    <string name="range_download_nothing_new">Diese Seiten gehören bereits zum Download.</string>
-    <string name="range_download_action">Herunterladen (%1$d)</string>
-    <string name="range_download_keep">Nur diese behalten</string>
-    <string name="range_download_keep_message">Behalten: %1$s\nZu entfernende Seiten: %2$d\n\nHeruntergeladene Bilder der entfernten Seiten sowie ihre Übersetzungs- und Super-Resolution-Ergebnisse werden gelöscht. Um sie wieder zu lesen, müssen sie erneut heruntergeladen werden.</string>
-    <string name="range_download_keep_new">Neu herunterzuladende Seiten: %1$d</string>
-    <string name="range_download_keep_action">Entfernen (%1$d)</string>
     <string name="range_download_option_all">Alle Seiten</string>
-    <string name="range_download_option_remaining">Übrige (%1$d)</string>
     <string name="range_download_option_from">Ab Seite %1$d</string>
-    <string name="range_download_option_selected">Ausgewählte Seiten</string>
     <string name="range_page_missing">Noch nicht heruntergeladen. Für Optionen tippen.</string>
     <string name="range_page_missing_title">Seite %1$d ist nicht heruntergeladen</string>
     <string name="range_resume_download">Download fortsetzen</string>
@@ -36,4 +23,12 @@
     <string name="range_select_pages">Seiten zum Herunterladen auswählen</string>
     <string name="range_select_count">Ausgewählt: %1$d</string>
     <string name="range_select_hint">Zum Auswählen tippen. Langes Drücken auf eine weitere Seite wählt alle Seiten dazwischen aus.</string>
+    <string name="range_download_summary">Galerie mit %1$d Seiten</string>
+    <string name="range_download_change_none">Gesamt: %1$d.</string>
+    <string name="range_download_change_add">%1$d neu, gesamt %2$d.</string>
+    <string name="range_download_change_remove">%1$d gelöscht, gesamt %2$d.</string>
+    <string name="range_download_change_both">%1$d gelöscht, %2$d neu, gesamt %3$d.</string>
+    <string name="range_download_reset">Zurücksetzen</string>
+    <string name="range_download_remove_message">%1$d heruntergeladene Seiten samt übersetzten und hochskalierten Bildern löschen?</string>
+    <string name="range_download_remove_action">Löschen</string>
 </resources>

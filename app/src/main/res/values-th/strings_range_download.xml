@@ -11,21 +11,8 @@
     <string name="range_download_missing_pages">ยังไม่ได้โหลดจำนวนหน้าของแกลเลอรี โปรดลองใหม่สักครู่</string>
     <string name="range_download_no_pages">ไม่มีหน้าที่ดาวน์โหลดและอ่านได้ในช่วงนี้</string>
     <string name="range_reader_progress">%1$d/%2$d · หน้า %3$d/%4$d</string>
-    <string name="range_download_summary">ทั้งหมด %1$d หน้า</string>
-    <string name="range_download_summary_range">ทั้งหมด %1$d หน้า · เลือกแล้ว %2$s</string>
-    <string name="range_download_summary_full">ทั้งหมด %1$d หน้า · ดาวน์โหลดทั้งแกลเลอรี</string>
-    <string name="range_download_add_preview">เพิ่ม %1$d หน้า รวมเป็น %2$d หน้า หน้าที่ดาวน์โหลดแล้วจะยังคงอยู่</string>
-    <string name="range_download_add_full">เพิ่ม %1$d หน้า แล้วจะครบทั้งแกลเลอรี</string>
-    <string name="range_download_nothing_new">หน้าเหล่านี้อยู่ในรายการดาวน์โหลดแล้ว</string>
-    <string name="range_download_action">ดาวน์โหลด (%1$d)</string>
-    <string name="range_download_keep">เก็บเฉพาะหน้านี้</string>
-    <string name="range_download_keep_message">หน้าที่เก็บไว้: %1$s\nจำนวนหน้าที่จะลบ: %2$d\n\nภาพที่ดาวน์โหลดแล้วของหน้าที่ลบ รวมถึงผลการแปลและการเพิ่มความละเอียดจะถูกลบ หากต้องการอ่านอีกครั้งต้องดาวน์โหลดใหม่</string>
-    <string name="range_download_keep_new">จำนวนหน้าที่จะดาวน์โหลดเพิ่ม: %1$d</string>
-    <string name="range_download_keep_action">ลบ (%1$d)</string>
     <string name="range_download_option_all">ทุกหน้า</string>
-    <string name="range_download_option_remaining">ที่เหลือ (%1$d)</string>
     <string name="range_download_option_from">ตั้งแต่หน้า %1$d</string>
-    <string name="range_download_option_selected">หน้าที่เลือกแล้ว</string>
     <string name="range_page_missing">ยังไม่ได้ดาวน์โหลดหน้านี้ แตะเพื่อดูตัวเลือก</string>
     <string name="range_page_missing_title">ยังไม่ได้ดาวน์โหลดหน้า %1$d</string>
     <string name="range_resume_download">ดาวน์โหลดต่อ</string>
@@ -36,4 +23,12 @@
     <string name="range_select_pages">เลือกหน้าที่จะดาวน์โหลด</string>
     <string name="range_select_count">เลือกแล้ว %1$d หน้า</string>
     <string name="range_select_hint">แตะเพื่อเลือกหน้า แล้วกดค้างที่อีกหน้าเพื่อเลือกทุกหน้าระหว่างกัน</string>
+    <string name="range_download_summary">แกลเลอรีมี %1$d หน้า</string>
+    <string name="range_download_change_none">รวม %1$d หน้า</string>
+    <string name="range_download_change_add">เพิ่ม %1$d หน้า รวม %2$d หน้า</string>
+    <string name="range_download_change_remove">ลบ %1$d หน้า รวม %2$d หน้า</string>
+    <string name="range_download_change_both">ลบ %1$d หน้า เพิ่ม %2$d หน้า รวม %3$d หน้า</string>
+    <string name="range_download_reset">รีเซ็ต</string>
+    <string name="range_download_remove_message">ลบ %1$d หน้าที่ดาวน์โหลดไว้ รวมถึงภาพที่แปลและขยายแล้วหรือไม่</string>
+    <string name="range_download_remove_action">ลบ</string>
 </resources>

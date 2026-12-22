@@ -11,21 +11,8 @@
     <string name="range_download_missing_pages">ギャラリーのページ数をまだ読み込んでいません。少し待って再試行してください。</string>
     <string name="range_download_no_pages">この範囲に閲覧可能なダウンロード済みページがありません。</string>
     <string name="range_reader_progress">%1$d/%2$d · ページ %3$d/%4$d</string>
-    <string name="range_download_summary">全 %1$d ページ</string>
-    <string name="range_download_summary_range">全 %1$d ページ · 選択済み %2$s</string>
-    <string name="range_download_summary_full">全 %1$d ページ · ギャラリー全体のダウンロード</string>
-    <string name="range_download_add_preview">%1$d ページを追加し、合計 %2$d ページになります。ダウンロード済みのページは保持されます。</string>
-    <string name="range_download_add_full">%1$d ページを追加し、ギャラリー全体が揃います。</string>
-    <string name="range_download_nothing_new">これらのページはすでにダウンロード対象です。</string>
-    <string name="range_download_action">ダウンロード (%1$d)</string>
-    <string name="range_download_keep">これらのみ残す</string>
-    <string name="range_download_keep_message">残すページ：%1$s\n削除するページ数：%2$d\n\n削除するページのダウンロード済み画像と、その翻訳・超解像の結果が削除されます。再び読むには再ダウンロードが必要です。</string>
-    <string name="range_download_keep_new">新たにダウンロードするページ数：%1$d</string>
-    <string name="range_download_keep_action">削除 (%1$d)</string>
     <string name="range_download_option_all">全ページ</string>
-    <string name="range_download_option_remaining">残り (%1$d)</string>
     <string name="range_download_option_from">%1$d ページ以降</string>
-    <string name="range_download_option_selected">選択済みのページ</string>
     <string name="range_page_missing">未ダウンロードのページです。タップして選択</string>
     <string name="range_page_missing_title">%1$d ページは未ダウンロードです</string>
     <string name="range_resume_download">ダウンロードを続ける</string>
@@ -36,4 +23,12 @@
     <string name="range_select_pages">ダウンロードするページを選択</string>
     <string name="range_select_count">%1$d ページを選択</string>
     <string name="range_select_hint">タップでページを選択し、別のページを長押しするとその間をすべて選択します。</string>
+    <string name="range_download_summary">ギャラリー全 %1$d ページ</string>
+    <string name="range_download_change_none">計 %1$d ページ。</string>
+    <string name="range_download_change_add">%1$d ページ追加、計 %2$d ページ。</string>
+    <string name="range_download_change_remove">%1$d ページ削除、計 %2$d ページ。</string>
+    <string name="range_download_change_both">%1$d ページ削除、%2$d ページ追加、計 %3$d ページ。</string>
+    <string name="range_download_reset">リセット</string>
+    <string name="range_download_remove_message">ダウンロード済みの %1$d ページを、翻訳・超解像の結果も含めて削除しますか？</string>
+    <string name="range_download_remove_action">削除</string>
 </resources>

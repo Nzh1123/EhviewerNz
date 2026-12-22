@@ -91,27 +91,23 @@ public class GalleryDownloadRangeStoreTest {
         store.apply(gallery, GalleryPageRange.parse("1-10", 30));
         store.saveReadingPage(gallery.gid, 6);
         imageValidations.clear();
-        store.add(gallery, GalleryPageRange.parse("21-25", 30));
+        store.apply(gallery, GalleryPageRange.parse("1-10,21-25", 30));
         assertEquals("1-10,21-25", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
         assertEquals(6, GalleryDownloadRangeStore.peek(gallery.gid).readingPage());
         assertFalse(GalleryDownloadRangeStore.peek(gallery.gid).pending());
         for (int page = 0; page < 10; page++) assertNotNull(SpiderDen.findImageFile(directory, page));
         assertTrue(imageValidations.isEmpty());
+        store.apply(gallery, GalleryPageRange.parse("1-10,21-25", 30));
+        assertFalse("Repeating a range looks for damaged images", imageValidations.isEmpty());
         store.remove(gallery.gid);
         store.restore(gallery.gid, directory);
         assertEquals("1-10,21-25", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
-    }
-    @Test public void addingPagesAdoptsImagesOfARemovedDownloadRecord() throws Exception {
-        for (int page = 12; page < 30; page++) assertTrue(SpiderDen.findImageFile(directory, page).delete());
-        store.add(gallery, GalleryPageRange.parse("20-22", 30));
-        assertEquals("1-12,20-22", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
-        assertNotNull(SpiderDen.findImageFile(directory, 0));
     }
     @Test public void addingToAnInterruptedEditStillRemovesItsDeselectedPages() throws Exception {
         store.apply(gallery, GalleryPageRange.parse("1-10", 30));
         java.util.Map<Long, GalleryDownloadRangeStore.Entry> ranges = ReflectionHelpers.getField(store, "ranges");
         ranges.put(gallery.gid, new GalleryDownloadRangeStore.Entry(GalleryPageRange.parse("1-5", 30), 0, true));
-        store.add(gallery, GalleryPageRange.parse("7", 30));
+        store.apply(gallery, GalleryPageRange.parse("1-5,7", 30));
         assertEquals("1-5,7", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
         assertFalse(GalleryDownloadRangeStore.peek(gallery.gid).pending());
         assertNull(SpiderDen.findImageFile(directory, 5));
@@ -125,7 +121,7 @@ public class GalleryDownloadRangeStoreTest {
         try (OutputStream output = directory.findFile(".ehviewer").openOutputStream()) { full.write(output); }
         store.apply(gallery, GalleryPageRange.parse("1-20", 30));
         store.saveReadingPage(gallery.gid, 14);
-        store.add(gallery, GalleryPageRange.parse("21-", 30));
+        store.apply(gallery, GalleryPageRange.parse("1-", 30));
         assertFalse(GalleryDownloadRangeStore.isRange(gallery.gid));
         assertNull(directory.findFile(GalleryDownloadRangeStore.FILENAME));
         com.hippo.ehviewer.spider.SpiderInfo saved =
