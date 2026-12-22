@@ -38,7 +38,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
-@Config(manifest = Config.NONE)
+@Config(manifest = Config.NONE, application = android.app.Application.class)
 @RunWith(RobolectricTestRunner.class)
 public class CookieRepositoryTest {
 
@@ -258,9 +258,9 @@ public class CookieRepositoryTest {
     repository.saveFromResponse(urlEh1, Arrays.asList(cookieEh1, cookieEh2));
     repository.saveFromResponse(urlEh1, Collections.singletonList(cookieEh3));
     repository.saveFromResponse(urlNMB, Collections.singletonList(cookieNMB));
-    equals(Arrays.asList(cookieEh1, cookieEh3), repository.loadForRequest(null));
+    equals(Arrays.asList(cookieEh1, cookieEh3), repository.loadForRequest(urlEh2));
     Thread.sleep(3000);
-    equals(Collections.singletonList(cookieEh3), repository.loadForRequest(null));
+    equals(Collections.singletonList(cookieEh3), repository.loadForRequest(urlEh2));
     repository.close();
   }
 
@@ -325,7 +325,7 @@ public class CookieRepositoryTest {
 
     CookieRepository repository = new CookieRepository(app, "cookie.db");
     repository.saveFromResponse(url, Arrays.asList(cookie1, cookie2, cookie3, cookie4));
-    List<Cookie> list = repository.loadForRequest(null);
+    List<Cookie> list = repository.loadForRequest(url);
     List<Cookie> expected = Arrays.asList(cookie3, cookie4, cookie2, cookie1);
     assertEquals(expected.size(), list.size());
     for (int i = 0; i < list.size(); i++) {

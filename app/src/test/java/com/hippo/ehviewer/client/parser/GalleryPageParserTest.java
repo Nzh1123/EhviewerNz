@@ -28,13 +28,13 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
-@Config(manifest = Config.NONE)
+@Config(manifest = Config.NONE, application = android.app.Application.class)
 @RunWith(RobolectricTestRunner.class)
 public class GalleryPageParserTest {
 
   @Test
   public void testParse() throws IOException, ParseException {
-    InputStream resource = GalleryPageParserTest.class.getResourceAsStream("GalleryPageParserTest.GalleryTopListEX.html");
+    InputStream resource = GalleryPageParserTest.class.getResourceAsStream("GalleryPageParserTest.html");
     BufferedSource source = Okio.buffer(Okio.source(resource));
     String body = source.readUtf8();
 

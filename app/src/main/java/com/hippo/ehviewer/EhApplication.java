@@ -581,7 +581,7 @@ public class EhApplication extends RecordingApplication {
     }
 
     private static int getMemoryCacheMaxSize() {
-        return Math.min(20 * 1024 * 1024, (int) OSUtils.getAppMaxMemory());
+        return (int) Math.min(20 * 1024 * 1024, OSUtils.getAppMaxMemory());
     }
 
     @NonNull
