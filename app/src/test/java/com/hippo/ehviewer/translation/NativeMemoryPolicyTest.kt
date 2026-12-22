@@ -12,6 +12,14 @@ class NativeMemoryPolicyTest {
         assertTrue(NativeMemoryPolicy.canRetain(false, false, 6 * gib, 2 * gib, gib / 8))
     }
 
+    @Test fun imageModelsAloneNeedNoLargePhoneButStillFreeMemory() {
+        assertTrue(NativeMemoryPolicy.canRetainImages(false, false, 2 * gib, gib / 8))
+        assertFalse(NativeMemoryPolicy.canRetainImages(true, false, 2 * gib, gib / 8))
+        assertFalse(NativeMemoryPolicy.canRetainImages(false, true, 2 * gib, gib / 8))
+        assertFalse(NativeMemoryPolicy.canRetainImages(false, false, gib / 4, gib / 8))
+        assertFalse(NativeMemoryPolicy.canRetainImages(false, false, gib, gib * 3 / 4))
+    }
+
     @Test fun pageLimitFollowsTheScarcerMemoryButNeverReducesOrdinaryPages() {
         val mib = 1024L * 1024
         val roomy = NativeMemoryPolicy.pagePixelLimit(450 * mib, 3 * gib)

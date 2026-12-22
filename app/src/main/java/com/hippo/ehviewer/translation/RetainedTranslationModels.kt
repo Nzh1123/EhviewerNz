@@ -29,11 +29,11 @@ internal class RetainedTranslationModels<T : AutoCloseable>(
         expiry = null
     }
 
-    fun idle() {
+    fun idle(millis: Long = idleMillis) {
         queued()
         if (retained == null) return
         expiry = scope.launch {
-            var remaining = idleMillis
+            var remaining = millis
             while (true) {
                 delay(remaining)
                 remaining = lock.withLock {

@@ -31,6 +31,18 @@ class RetainedTranslationModelsTest {
         assertNull(lock.withLock { cache.take() })
     }
 
+    @Test fun anEngineMayStayLongerThanTheDefaultWhenItsQueueEmpties() = runBlocking {
+        val lock = Mutex()
+        val model = Model()
+        val cache = RetainedTranslationModels<Model>(this, lock, { 0 }, { true }, 10)
+        lock.withLock { cache.park(model) }
+        cache.idle(10_000)
+        delay(60)
+        assertEquals(0, model.closes.get())
+        assertSame("The next page turn continues with the loaded models", model, lock.withLock { cache.take() })
+        cache.queued()
+    }
+
     @Test fun anotherGalleryQueuePostponesExpiryWithoutHoldingInferenceLock() = runBlocking {
         val lock = Mutex()
         val model = Model()

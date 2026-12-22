@@ -72,8 +72,8 @@ internal object TranslationTasks {
     }
 
     // Main owns all task admission. Any gallery queue postpones model expiry.
-    fun modelIdleRemainingMillis(): Long = if (sessions.values.any { it.enabled && it.working }) 15_000
-        else (15_000 - (SystemClock.elapsedRealtime() - queuesIdleSince)).coerceAtLeast(0)
+    fun modelIdleRemainingMillis(idleMillis: Long): Long = if (sessions.values.any { it.enabled && it.working }) idleMillis
+        else (idleMillis - (SystemClock.elapsedRealtime() - queuesIdleSince)).coerceAtLeast(0)
 
     fun completed(session: GalleryTranslationSession, total: Int, failed: Int) =
         complete(Completion(session, total, failed, session.states.partial))

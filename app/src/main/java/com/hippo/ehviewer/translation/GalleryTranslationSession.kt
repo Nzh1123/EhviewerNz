@@ -139,17 +139,26 @@ internal class GalleryTranslationSession(
             } else emptyList()
         },
     ).also { pageWork.register(GalleryPageWork.Stage.TRANSLATION, it) }
-    private class NativeModels(
+    private class LoadedModels(
         val epoch: Int, val identity: String,
         val engine: ResumablePipeline, val translator: AutoCloseable,
     ) : AutoCloseable {
         override fun close() { try { engine.close() } finally { translator.close() } }
     }
-    private val retainedModels = RetainedTranslationModels<NativeModels>(
+    private val retainedModels = RetainedTranslationModels<LoadedModels>(
         TranslationRuntime.modelScope, TranslationRuntime.lock,
-        idleRemaining = { withContext(Dispatchers.Main) { TranslationTasks.modelIdleRemainingMillis() } },
-        canRetain = { enabled && browsing && memoryPolicy.canRetain() },
+        idleRemaining = { withContext(Dispatchers.Main) { TranslationTasks.modelIdleRemainingMillis(modelIdleMillis) } },
+        canRetain = { enabled && browsing && canRetainModels() },
     )
+    // The queue empties after every page turn. Image models alone may outlast the reading of a page;
+    // a GGUF takes too much memory for that.
+    private val modelIdleMillis: Long get() =
+        if (activeOptions.backend == TranslationBackend.NATIVE_LLM) 15_000 else 60_000
+
+    /** Super-resolution loads its own models beside retained ones, which needs the larger reserve too. */
+    private fun canRetainModels() =
+        if (activeOptions.backend == TranslationBackend.NATIVE_LLM || pageWork.coupled) memoryPolicy.canRetain()
+        else memoryPolicy.canRetainImages()
 
     fun releaseIdleModels() = retainedModels.release()
 
@@ -432,9 +441,8 @@ internal class GalleryTranslationSession(
                         return true
                     }
                     val memoryEpoch = TranslationRuntime.memoryEpoch
-                    fun retainNativeModels() = options.backend == TranslationBackend.NATIVE_LLM &&
-                        enabled && browsing && paused == null && generation == epoch &&
-                        memoryEpoch == TranslationRuntime.memoryEpoch && memoryPolicy.canRetain()
+                    fun retainModels() = enabled && browsing && paused == null && generation == epoch &&
+                        memoryEpoch == TranslationRuntime.memoryEpoch && canRetainModels()
                     try {
                         suspend fun process(request: TranslationPageRequest): Unit = withContext(request) {
                             val pageJob = currentCoroutineContext().job
@@ -566,7 +574,7 @@ internal class GalleryTranslationSession(
                                             (selected as? NativeTranslator)?.unloadModel()
                                             (selected as? GallerySourceTranslator)?.unloadNativeModel()
                                         },
-                                        retainNativeModels = ::retainNativeModels,
+                                        retainNativeModels = ::retainModels,
                                         resolvedOptions = { resolvedOptions(options) },
                                         // Translated releases keep the panel order of the Japanese original.
                                         rightToLeftGallery = galleryInfo?.category in setOf(EhConfig.DOUJINSHI, EhConfig.MANGA),
@@ -745,10 +753,10 @@ internal class GalleryTranslationSession(
                     } finally {
                         val readyEngine = engine
                         val readyTranslator = translator
-                        if (retainNativeModels() && readyEngine != null && readyTranslator != null) {
-                            retainedModels.park(NativeModels(epoch, options.cacheIdentity(), readyEngine, readyTranslator))
+                        if (retainModels() && readyEngine != null && readyTranslator != null) {
+                            retainedModels.park(LoadedModels(epoch, options.cacheIdentity(), readyEngine, readyTranslator))
                             // Main can disable/re-enable or background the reader while IO parks.
-                            if (!retainNativeModels()) retainedModels.take()?.close()
+                            if (!retainModels()) retainedModels.take()?.close()
                         } else try { engine?.close() } finally { translator?.close() }
                     }
                 }
@@ -788,7 +796,7 @@ internal class GalleryTranslationSession(
                             (fullGallery || yielded.get() || firstUnsettled() != null)) startWorker()
                         else if (worker == null && !readerOpen && reader == null && !fullGallery)
                             TranslationTasks.release(this@GalleryTranslationSession)
-                        else if (worker == null) retainedModels.idle()
+                        else if (worker == null) retainedModels.idle(modelIdleMillis)
                     }
                 }
             }

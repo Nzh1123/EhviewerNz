@@ -3,7 +3,7 @@ package com.hippo.ehviewer.translation
 import android.app.ActivityManager
 import android.content.Context
 
-/** Retaining all image models beside GGUF is an optional speed optimization. */
+/** Keeping models between pages is an optional speed optimization, with or without a GGUF beside them. */
 internal class NativeMemoryPolicy(context: Context) {
     private val manager = context.getSystemService(ActivityManager::class.java)
 
@@ -35,6 +35,14 @@ internal class NativeMemoryPolicy(context: Context) {
         return canRetain(manager.isLowRamDevice, info.lowMemory, info.totalMem, info.availMem, info.threshold)
     }
 
+    /** The API and ML Kit engines only keep the image models, a quarter of the size of a GGUF. */
+    fun canRetainImages(): Boolean {
+        val manager = manager ?: return false
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        return canRetainImages(manager.isLowRamDevice, info.lowMemory, info.availMem, info.threshold)
+    }
+
     companion object {
         private const val MIB = 1024L * 1024L
 
@@ -51,7 +59,9 @@ internal class NativeMemoryPolicy(context: Context) {
         // use the existing sequential stage policy even while the reader is open.
         internal fun canRetain(lowRam: Boolean, lowMemory: Boolean, total: Long, available: Long,
                                threshold: Long): Boolean =
-            !lowRam && !lowMemory && total >= 5 * 1024 * MIB &&
-                available >= 512 * MIB && available / 2 >= threshold
+            total >= 5 * 1024 * MIB && canRetainImages(lowRam, lowMemory, available, threshold)
+
+        internal fun canRetainImages(lowRam: Boolean, lowMemory: Boolean, available: Long, threshold: Long): Boolean =
+            !lowRam && !lowMemory && available >= 512 * MIB && available / 2 >= threshold
     }
 }
