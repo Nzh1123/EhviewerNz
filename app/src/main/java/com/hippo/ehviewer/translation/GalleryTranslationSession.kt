@@ -583,9 +583,12 @@ internal class GalleryTranslationSession(
                                 val activeEngine = checkNotNull(engine)
                                 request.ensureRelevant()
                                 val bounds = imageBounds(source)
+                                bounds.inSampleSize = pageSample(bounds.outWidth, bounds.outHeight, options.backend,
+                                    memoryPolicy.pagePixelLimit())
                                 if (options.backend == TranslationBackend.LLM_API)
-                                    imageReservation = apiImages.reserve(bounds.outWidth, bounds.outHeight)
-                                val bitmap = imageReads.run { decodeBounded(source, options.backend, bounds) }
+                                    imageReservation = apiImages.reserve(bounds.outWidth / bounds.inSampleSize,
+                                        bounds.outHeight / bounds.inSampleSize)
+                                val bitmap = imageReads.run { decodeSampled(source, bounds) }
                                 // A new automatic task must classify fresh OCR from the current model.
                                 var prepared = if (options.source == TranslationLanguages.AUTO_SOURCE && sourceLanguage.language == null)
                                     null else TranslationRuntime.preparedPages.take(preparationKey)
@@ -689,6 +692,11 @@ internal class GalleryTranslationSession(
                                 android.util.Log.w("GalleryTranslation",
                                     "Page ${page + 1} failed before rendering (${error.javaClass.simpleName})")
                                 failPage(epoch, request, error)
+                            } catch (error: OutOfMemoryError) {
+                                android.util.Log.w("GalleryTranslation", "Page ${page + 1} needs more memory than available")
+                                // Drop prepared pages and parked models before the next page needs memory.
+                                TranslationRuntime.trimMemory()
+                                failPage(epoch, request, error)
                             } finally {
                                 if (imageReservation > 0L) apiImages.release(imageReservation)
                                 source.delete()
@@ -696,6 +704,7 @@ internal class GalleryTranslationSession(
                                     if (request.force && !request.retryMissing && !request.isObsolete && generation == epoch) {
                                         try { restoreAfterFailedRetry(epoch, request, options) }
                                         catch (_: Exception) { /* Leave the original failure visible. */ }
+                                        catch (_: OutOfMemoryError) { /* The saved file remains for a later attempt. */ }
                                     }
                                 }
                                 withContext(NonCancellable + Dispatchers.Main) {
@@ -1039,6 +1048,7 @@ internal class GalleryTranslationSession(
                     request.failure = result.cause?.let(::translationFailureDetail)
                         ?: TranslationFailureDetail(R.string.translation_error_incomplete)
                     request.serviceFailure = result.cause as? ApiServiceFailure
+                    if (result.cause is OutOfMemoryError) TranslationRuntime.trimMemory()
                     false
                 }
             }
@@ -1220,6 +1230,9 @@ internal class GalleryTranslationSession(
                         throw cancel
                     } catch (_: Exception) {
                         forgetUnavailableResult(page, file)
+                    } catch (_: OutOfMemoryError) {
+                        // The file is intact. The queue shows it later or reports the shortage.
+                        TranslationRuntime.trimMemory()
                     } finally {
                         if (!transferred) bitmap?.recycle()
                     }
@@ -1296,23 +1309,37 @@ internal class GalleryTranslationSession(
             require(outWidth > 0 && outHeight > 0)
         }
 
-        internal fun decodeBounded(file: File, backend: TranslationBackend = TranslationBackend.NATIVE_LLM,
-                                   options: BitmapFactory.Options = imageBounds(file)): Bitmap {
+        internal fun decodeBounded(file: File, backend: TranslationBackend = TranslationBackend.NATIVE_LLM): Bitmap {
+            val bounds = imageBounds(file)
+            bounds.inSampleSize = pageSample(bounds.outWidth, bounds.outHeight, backend)
+            return decodeSampled(file, bounds)
+        }
+
+        private fun decodeSampled(file: File, options: BitmapFactory.Options): Bitmap {
             options.inJustDecodeBounds = false
             options.inPreferredConfig = Bitmap.Config.ARGB_8888
-            options.inSampleSize = 1
+            return requireNotNull(BitmapFactory.decodeFile(file.absolutePath, options))
+        }
+
+        /** Reduction of a page before detection. Only ML Kit does so for speed; the other engines
+         * keep the resolution unless a page would not fit into memory. */
+        internal fun pageSample(width: Int, height: Int, backend: TranslationBackend, maxPixels: Long = Long.MAX_VALUE): Int {
+            val short = minOf(width, height)
+            val long = maxOf(width, height)
+            val pixels = width.toLong() * height
+            var sample = 1
             if (backend == TranslationBackend.ML_KIT) {
-                val short = minOf(options.outWidth, options.outHeight)
-                val long = maxOf(options.outWidth, options.outHeight)
                 if (long.toFloat() / short > 2.5f) {
                     // A longest-edge limit destroys strip text before tiled detection sees it.
                     // Preserve the short edge, while bounding the full-page mask/inpainting heap.
-                    val pixels = options.outWidth.toLong() * options.outHeight
-                    while (short / options.inSampleSize > 1024 ||
-                        pixels / options.inSampleSize / options.inSampleSize > 8L * 1024 * 1024) options.inSampleSize *= 2
-                } else while (long / options.inSampleSize > 2048) options.inSampleSize *= 2
+                    while (short / sample > 1024 || pixels / sample / sample > 8L * 1024 * 1024) sample *= 2
+                } else while (long / sample > 2048) sample *= 2
             }
-            return requireNotNull(BitmapFactory.decodeFile(file.absolutePath, options))
+            // Smaller text is no longer recognized, so stop there and use the reserve of the limit.
+            while (pixels / sample / sample > maxPixels && short / sample / 2 >= 640) sample *= 2
+            if (pixels / sample / sample / 2 > maxPixels)
+                throw TranslationInputFailure(R.string.translation_error_memory, "Page of $width x $height exceeds the memory")
+            return sample
         }
         private fun isAnimation(file: File): Boolean {
             val bytes = ByteArray(21)

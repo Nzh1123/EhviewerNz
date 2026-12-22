@@ -222,6 +222,7 @@
     <string name="translation_error_api_response">API ส่งคำตอบกลับมาไม่ถูกต้อง ตรวจสอบที่อยู่บริการและการตั้งค่าโมเดล</string>
     <string name="translation_error_incomplete">โมเดลส่งผลการแปลกลับมาไม่ครบ</string>
     <string name="translation_error_source">อ่านภาพต้นฉบับของหน้านี้ไม่ได้ ตรวจสอบการเชื่อมต่อเครือข่ายหรือไฟล์ต้นฉบับ แล้วลองอีกครั้ง</string>
+    <string name="translation_error_memory">หน่วยความจำไม่เพียงพอสำหรับประมวลผลหน้านี้ ลองอีกครั้งหลังจากงานอื่นเสร็จสิ้น</string>
     <string name="translation_error_gguf">เลือกไฟล์โมเดล GGUF ที่ถูกต้อง</string>
     <string name="translation_error_model_integrity">ตรวจสอบความถูกต้องของไฟล์โมเดล %1$s ไม่สำเร็จ โปรดดาวน์โหลดใหม่หรือเลือกไฟล์ที่ถูกต้อง</string>
     <string name="translation_error_model_files">ชุดโมเดลมีไฟล์ไม่ถูกต้องหรือมีไฟล์ที่จำเป็นไม่ครบ เลือกชุดที่ถูกต้องและมีไฟล์ครบ หรือดาวน์โหลดใหม่</string>

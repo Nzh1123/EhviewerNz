@@ -222,6 +222,7 @@
     <string name="translation_error_api_response">API가 올바르지 않은 응답을 반환했습니다. 서비스 주소와 모델 설정을 확인하세요.</string>
     <string name="translation_error_incomplete">모델이 완전한 번역 결과를 반환하지 않았습니다.</string>
     <string name="translation_error_source">이 페이지의 원본 이미지를 읽을 수 없습니다. 네트워크 연결이나 원본 파일을 확인한 뒤 다시 시도하세요.</string>
+    <string name="translation_error_memory">메모리가 부족하여 이 페이지를 처리할 수 없습니다. 다른 작업이 끝난 뒤 다시 시도하세요.</string>
     <string name="translation_error_gguf">올바른 GGUF 모델 파일을 선택하세요.</string>
     <string name="translation_error_model_integrity">모델 파일 %1$s을(를) 검증할 수 없습니다. 다시 다운로드하거나 올바른 파일을 선택하세요.</string>
     <string name="translation_error_model_files">모델 패키지에 잘못된 파일이 있거나 필수 파일이 누락되었습니다. 필요한 파일을 모두 포함한 올바른 패키지를 선택하거나 다시 다운로드하세요.</string>

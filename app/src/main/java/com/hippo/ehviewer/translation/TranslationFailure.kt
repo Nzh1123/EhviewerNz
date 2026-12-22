@@ -67,6 +67,7 @@ internal fun translationFailureDetail(error: Throwable): TranslationFailureDetai
     is SocketTimeoutException, is SocketException, is UnknownHostException ->
         TranslationFailureDetail(R.string.translation_error_network)
     is FileNotFoundException, is SecurityException -> TranslationFailureDetail(R.string.translation_error_storage)
+    is OutOfMemoryError -> TranslationFailureDetail(R.string.translation_error_memory)
     else -> TranslationFailureDetail(R.string.translation_error_retry)
 }
 

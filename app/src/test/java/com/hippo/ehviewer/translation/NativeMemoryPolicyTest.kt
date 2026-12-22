@@ -12,6 +12,16 @@ class NativeMemoryPolicyTest {
         assertTrue(NativeMemoryPolicy.canRetain(false, false, 6 * gib, 2 * gib, gib / 8))
     }
 
+    @Test fun pageLimitFollowsTheScarcerMemoryButNeverReducesOrdinaryPages() {
+        val mib = 1024L * 1024
+        val roomy = NativeMemoryPolicy.pagePixelLimit(450 * mib, 3 * gib)
+        assertTrue("A long strip of 1000 x 20000 fits", roomy > 20_000_000)
+        assertTrue(NativeMemoryPolicy.pagePixelLimit(200 * mib, 3 * gib) < roomy)
+        assertTrue(NativeMemoryPolicy.pagePixelLimit(450 * mib, 400 * mib) < roomy)
+        for ((heap, system) in listOf(0L to 3 * gib, 450 * mib to 0L, -mib to -gib))
+            assertEquals(4 * mib, NativeMemoryPolicy.pagePixelLimit(heap, system))
+    }
+
     @Test fun largePhonesAlsoStopRetentionWhenSystemMemoryIsUnderPressure() {
         assertFalse(NativeMemoryPolicy.canRetain(false, true, 12 * gib, 4 * gib, gib / 8))
         assertFalse(NativeMemoryPolicy.canRetain(false, false, 12 * gib, gib / 4, gib / 8))

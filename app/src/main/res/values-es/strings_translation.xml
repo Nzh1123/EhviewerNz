@@ -222,6 +222,7 @@
     <string name="translation_error_api_response">La API devolvió una respuesta no válida. Revisa la dirección del servicio y la configuración del modelo.</string>
     <string name="translation_error_incomplete">El modelo no devolvió una traducción completa.</string>
     <string name="translation_error_source">No se pudo leer la imagen original de esta página. Comprueba la conexión de red o el archivo de origen e inténtalo de nuevo.</string>
+    <string name="translation_error_memory">No hay memoria suficiente para procesar esta página. Inténtalo de nuevo cuando terminen las demás tareas.</string>
     <string name="translation_error_gguf">Selecciona un archivo de modelo GGUF válido.</string>
     <string name="translation_error_model_integrity">No se pudo verificar el archivo de modelo %1$s. Vuelve a descargarlo o selecciona el archivo correcto.</string>
     <string name="translation_error_model_files">El paquete contiene archivos incorrectos o faltan archivos. Selecciona el paquete correcto con todos los archivos necesarios o vuelve a descargarlo.</string>

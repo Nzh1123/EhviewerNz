@@ -222,6 +222,7 @@
     <string name="translation_error_api_response">Die API hat eine ungültige Antwort zurückgegeben. Prüfe die Adresse des Dienstes und die Modelleinstellungen.</string>
     <string name="translation_error_incomplete">Das Modell hat keine vollständige Übersetzung zurückgegeben.</string>
     <string name="translation_error_source">Das Originalbild dieser Seite konnte nicht gelesen werden. Prüfe die Netzwerkverbindung oder die Quelldatei und versuche es erneut.</string>
+    <string name="translation_error_memory">Nicht genügend Arbeitsspeicher für diese Seite. Versuche es nach Abschluss anderer Aufgaben erneut.</string>
     <string name="translation_error_gguf">Wähle eine gültige GGUF-Modelldatei aus.</string>
     <string name="translation_error_model_integrity">Die Modelldatei %1$s konnte nicht überprüft werden. Lade sie erneut herunter oder wähle die richtige Datei aus.</string>
     <string name="translation_error_model_files">Das Modellpaket enthält falsche Dateien oder es fehlen Dateien. Wähle das richtige Paket mit allen erforderlichen Dateien oder lade es erneut herunter.</string>

@@ -45,6 +45,21 @@ class TranslationWorkerLifecycleTest {
         } finally { source.finish.countDown(); release(session) }
     }
 
+    @Test fun pageBeyondTheAvailableMemoryFailsAloneAndTheQueueContinues() {
+        val source = Source("memory", CopyOnWriteArrayList(), failure = OutOfMemoryError("synthetic"))
+        val session = acquire(source, ahead = 2)
+        try {
+            session.onPageChanged(0)
+            await { !session.working && worker(session) == null }
+            assertEquals(listOf("memory:0", "memory:1", "memory:2"), source.order.toList())
+            assertEquals(R.string.translation_failed, session.states[0])
+            assertEquals(TranslationFailureDetail(R.string.translation_error_memory), session.states.reason(0))
+            assertEquals(R.string.translation_animation, session.states[1])
+            assertEquals(R.string.translation_animation, session.states[2])
+            assertTrue(session.enabled)
+        } finally { release(session) }
+    }
+
     @Test fun modelMaintenanceWaitsForParkedModelsToCloseOffMain() {
         val first = acquire(Source("maintenance-a", CopyOnWriteArrayList()), 0)
         val second = acquire(Source("maintenance-b", CopyOnWriteArrayList()), 0)
@@ -297,7 +312,8 @@ class TranslationWorkerLifecycleTest {
         override fun display(page: Int, image: Image) = image.recycle()
     }
 
-    private class Source(val identity: String, val order: MutableList<String>, val blockFirst: Boolean = false) {
+    private class Source(val identity: String, val order: MutableList<String>, val blockFirst: Boolean = false,
+                         val failure: Throwable? = null) {
         val finish = CountDownLatch(1)
         val starts = AtomicInteger()
         val stops = AtomicInteger()
@@ -317,7 +333,10 @@ class TranslationWorkerLifecycleTest {
         override fun getImageFilename(index: Int) = "$index.gif"
         override fun save(index: Int, file: UniFile): Boolean {
             source.order.add("${source.identity}:$index")
-            if (source.saves.incrementAndGet() == 1 && source.blockFirst) check(source.finish.await(5, TimeUnit.SECONDS))
+            if (source.saves.incrementAndGet() == 1) {
+                if (source.blockFirst) check(source.finish.await(5, TimeUnit.SECONDS))
+                source.failure?.let { throw it }
+            }
             file.openOutputStream().use { it.write("GIF89a".toByteArray()) }
             return true
         }

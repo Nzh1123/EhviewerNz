@@ -172,6 +172,9 @@ class ResumablePipeline(
             throw cancelled
         } catch (error: Exception) {
             PageResult.Failed("${error.javaClass.simpleName}: ${error.message ?: "Translation failed"}", error)
+        } catch (error: OutOfMemoryError) {
+            // One oversized page must not end the app. Its bitmaps are released below and by the caller.
+            PageResult.Failed("Not enough memory", error)
         } finally {
             if (!delivered) {
                 if (!image.isActive && !image.isCompleted) image.cancel()

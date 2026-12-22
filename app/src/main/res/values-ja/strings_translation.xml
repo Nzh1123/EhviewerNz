@@ -222,6 +222,7 @@
     <string name="translation_error_api_response">API から無効な応答が返されました。サービスのアドレスとモデル設定を確認してください。</string>
     <string name="translation_error_incomplete">モデルから完全な翻訳結果が返されませんでした。</string>
     <string name="translation_error_source">このページの原画像を読み込めませんでした。ネットワーク接続または元のファイルを確認してから、もう一度お試しください。</string>
+    <string name="translation_error_memory">メモリ不足のため、このページを処理できません。他の処理が完了してから、もう一度お試しください。</string>
     <string name="translation_error_gguf">有効な GGUF モデルファイルを選択してください。</string>
     <string name="translation_error_model_integrity">モデルファイル %1$s を検証できませんでした。再ダウンロードするか、正しいファイルを選択してください。</string>
     <string name="translation_error_model_files">モデルパッケージに誤ったファイルがあるか、必要なファイルが不足しています。必要なファイルがすべて揃ったパッケージを選ぶか、再ダウンロードしてください。</string>

@@ -222,6 +222,7 @@
     <string name="translation_error_api_response">API 傳回的回應無效。請確認服務網址與模型設定。</string>
     <string name="translation_error_incomplete">模型未傳回完整的譯文。</string>
     <string name="translation_error_source">無法讀取此頁的原圖。請檢查網路連線或原檔案後再試一次。</string>
+    <string name="translation_error_memory">可用記憶體不足，無法處理此頁。請在其他工作結束後再試一次。</string>
     <string name="translation_error_gguf">請選擇有效的 GGUF 模型檔案。</string>
     <string name="translation_error_model_integrity">模型檔案驗證失敗：%1$s。請重新下載或選擇正確的檔案。</string>
     <string name="translation_error_model_files">模型套件中的檔案不符合要求。請選擇含有所有必要檔案的正確套件，或重新下載。</string>

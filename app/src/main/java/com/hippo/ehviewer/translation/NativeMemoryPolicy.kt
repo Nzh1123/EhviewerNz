@@ -18,6 +18,16 @@ internal class NativeMemoryPolicy(context: Context) {
             headroom.coerceAtLeast(0) * 2)
     }
 
+    /** The largest page to process at its own resolution. */
+    fun pagePixelLimit(): Long {
+        val manager = manager ?: return Long.MAX_VALUE
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        val heap = Runtime.getRuntime()
+        return pagePixelLimit(heap.maxMemory() - (heap.totalMemory() - heap.freeMemory()),
+            if (info.lowMemory) 0L else info.availMem - info.threshold)
+    }
+
     fun canRetain(): Boolean {
         val manager = manager ?: return false
         val info = ActivityManager.MemoryInfo()
@@ -27,6 +37,14 @@ internal class NativeMemoryPolicy(context: Context) {
 
     companion object {
         private const val MIB = 1024L * 1024L
+
+        // Ordinary pages always keep their resolution; a failed allocation is still handled.
+        private const val ORDINARY_PAGE = 4L * 1024 * 1024
+
+        /** Text removal holds an ARGB copy and up to five byte masks on the heap. Source, mask, cleaned
+         * and rendered bitmaps and the encoder's copy are native. Leave half of that to the reader. */
+        internal fun pagePixelLimit(heapHeadroom: Long, systemHeadroom: Long): Long =
+            minOf((heapHeadroom - 32 * MIB) / 4 * 3 / 9, systemHeadroom / 2 / 24).coerceAtLeast(ORDINARY_PAGE)
 
         // A conservative retention heuristic, not a GGUF admission limit.
         // 5 GiB reported by Android admits typical 6 GB phones; smaller devices

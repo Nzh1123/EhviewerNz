@@ -277,6 +277,23 @@ class ResumablePipelineTest {
         } finally { source.recycle() }
     }
 
+    @Test fun exhaustedMemoryFailsThePageInsteadOfEscapingTheEngine() = runBlocking<Unit> {
+        val page = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        val translator = object : Translator { override suspend fun translate(queries: List<String>) = queries.map { "译文" } }
+        try {
+            for (overlap in listOf(false, true)) {
+                ResumablePipeline(detect = { error("Prepared") }, recognize = { _, _ -> error("Prepared") },
+                    inpaint = { _, _, _ -> throw OutOfMemoryError("synthetic") }, translator = translator, cfg = EngineConfig(),
+                    release = {}, warm = {}, translationIdentity = "memory", overlapInpainting = overlap).use { engine ->
+                    twoRegions(page).use { prepared ->
+                        val failed = engine.translatePrepared(page, prepared, false) as PageResult.Failed
+                        assertTrue(failed.cause is OutOfMemoryError)
+                    }
+                }
+            }
+        } finally { page.recycle() }
+    }
+
     @Test fun localCancellationWaitsForInpaintingAndReusesCompletedWork() = runBlocking<Unit> {
         val source = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
         val stages = Stages()

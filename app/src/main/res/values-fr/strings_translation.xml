@@ -222,6 +222,7 @@
     <string name="translation_error_api_response">L’API a renvoyé une réponse non valide. Vérifiez l’adresse du service et les paramètres du modèle.</string>
     <string name="translation_error_incomplete">Le modèle n’a pas renvoyé de traduction complète.</string>
     <string name="translation_error_source">Impossible de lire l’image originale de cette page. Vérifiez la connexion réseau ou le fichier source, puis réessayez.</string>
+    <string name="translation_error_memory">Mémoire insuffisante pour traiter cette page. Réessayez une fois les autres tâches terminées.</string>
     <string name="translation_error_gguf">Sélectionnez un fichier de modèle GGUF valide.</string>
     <string name="translation_error_model_integrity">Impossible de vérifier le fichier de modèle %1$s. Téléchargez-le à nouveau ou sélectionnez le bon fichier.</string>
     <string name="translation_error_model_files">Le paquet de modèles contient des fichiers incorrects ou incomplets. Sélectionnez le bon paquet avec tous les fichiers requis ou téléchargez-le à nouveau.</string>
