@@ -58,7 +58,9 @@ public class ReaderRangeModeTest {
     private static final ArrayDeque<Runnable> work = new ArrayDeque<>();
     private static DownloadInfo info;
     private static GalleryPageRange submitted;
+    private static GalleryPageRange added;
     private static boolean changed;
+    private static boolean downloaded;
     private Context context;
     private GalleryDownloadRangeStore store;
     private static final ExecutorService executor = new AbstractExecutorService() {
@@ -82,7 +84,7 @@ public class ReaderRangeModeTest {
         for (int page : new int[]{9, 19, 29}) try (java.io.OutputStream output =
                 directory.createFile(SpiderDen.generateImageFilename(page, ".png")).openOutputStream()) { output.write(png); }
         store.apply(info, GalleryPageRange.parse("10,20,30", 30));
-        work.clear(); changed = false; submitted = null;
+        work.clear(); changed = false; submitted = added = null; downloaded = true;
     }
     @After public void cleanup() {
         if (ShadowDialog.getLatestDialog() != null) ShadowDialog.getLatestDialog().dismiss();
@@ -206,17 +208,77 @@ public class ReaderRangeModeTest {
             original.dismiss(); current.dismiss();
         }
     }
-    @Test public void rangeDialogPrefillsClosedRangesAndRejectsInvalidInputBeforeSubmitting() {
-        TestReader reader = reader(false);
+    private AlertDialog rangeDialog(TestReader reader) {
         RangeDownloadDialog.show(reader, info, new DownloadManager(context));
         Shadows.shadowOf(Looper.getMainLooper()).idle();
-        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
-        EditText input = findInput(dialog.getWindow().getDecorView()); assertNotNull(input);
-        assertEquals("10,20,30", input.getText().toString());
-        input.setText("0,40"); dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        return (AlertDialog) ShadowDialog.getLatestDialog();
+    }
+    private static boolean shows(View view, String text) {
+        if (view instanceof TextView label && label.getText().toString().contains(text)) return true;
+        if (view instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++)
+            if (shows(group.getChildAt(i), text)) return true;
+        return false;
+    }
+    @Test public void rangeDialogAddsPagesAndRejectsInvalidInputBeforeSubmitting() {
+        AlertDialog dialog = rangeDialog(reader(false));
+        View content = dialog.getWindow().getDecorView();
+        EditText input = findInput(content); assertNotNull(input);
+        android.widget.Button download = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        assertEquals("", input.getText().toString());
+        assertTrue(shows(content, "共 30 页 · 已选 10,20,30"));
+        assertFalse(download.isEnabled());
+        input.setText("0,40");
+        assertFalse(download.isEnabled());
+        assertTrue(shows(content, "1 至 30"));
+        input.setText("10,20");
+        assertFalse(download.isEnabled());
+        assertTrue(shows(content, "已在下载范围内"));
+        input.setText("8-10");
+        assertTrue(shows(content, "新增 2 页，完成后共 5 页"));
+        assertEquals("下载 2 页", download.getText().toString());
+        download.performClick();
+        assertFalse(changed); assertEquals("8-10", added.toString()); assertFalse(dialog.isShowing());
+    }
+    @Test public void removingPagesNeedsASeparateConfirmation() {
+        AlertDialog dialog = rangeDialog(reader(false));
+        EditText input = findInput(dialog.getWindow().getDecorView());
+        android.widget.Button keep = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        assertFalse(keep.isEnabled());
+        input.setText("1-30");
+        assertFalse("Nothing would be removed", keep.isEnabled());
+        input.setText("10-12");
+        assertTrue(keep.isEnabled());
+        keep.performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog confirmation = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotSame(dialog, confirmation);
+        assertTrue(shows(confirmation.getWindow().getDecorView(), "移除：2 页"));
+        assertTrue(shows(confirmation.getWindow().getDecorView(), "新增的 2 页"));
+        confirmation.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
         assertFalse(changed); assertTrue(dialog.isShowing());
-        input.setText("-5,25-"); dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        assertTrue(changed); assertEquals("1-5,25-30", submitted.toString());
+        keep.performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(changed); assertEquals("10-12", submitted.toString()); assertNull(added);
+        assertFalse(dialog.isShowing());
+    }
+    @Test public void aFullDownloadHasNothingToAddAndANewOneNothingToRemove() {
+        TestReader reader = reader(false);
+        store.remove(info.gid);
+        AlertDialog dialog = rangeDialog(reader);
+        findInput(dialog.getWindow().getDecorView()).setText("1-10");
+        assertTrue(shows(dialog.getWindow().getDecorView(), "已按完整画廊下载"));
+        assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled());
+        dialog.dismiss();
+        downloaded = false;
+        dialog = rangeDialog(reader);
+        findInput(dialog.getWindow().getDecorView()).setText("1-30");
+        assertTrue(shows(dialog.getWindow().getDecorView(), "完成后即为完整画廊"));
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        assertEquals(View.GONE, dialog.getButton(AlertDialog.BUTTON_NEUTRAL).getVisibility());
     }
     @Test public void rangeDialogUsesAnInlinePlaceholderAcrossAppThemes() {
         for (int theme : new int[]{R.style.AppTheme_Main, R.style.AppTheme_Main_Dark, R.style.AppTheme_Main_Black}) {
@@ -231,11 +293,7 @@ public class ReaderRangeModeTest {
             input.setText("");
             input.requestFocus();
             assertTrue(input.getText().toString().isEmpty());
-            input.setText("0,40"); dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-            assertTrue(dialog.isShowing());
-            assertNotNull(input.getError());
             input.setText("1-30");
-            assertNull(input.getError());
             assertEquals("1-30", input.getText().toString());
             input.setText("");
             assertEquals(reader.getString(R.string.range_download_input_hint), input.getHint().toString());
@@ -277,9 +335,15 @@ public class ReaderRangeModeTest {
     @Implements(DownloadManager.class) public static class Downloads {
         @Implementation protected void __constructor__(Context context) { }
         @Implementation protected DownloadInfo getDownloadInfo(long gid) { return info; }
-        @Implementation protected boolean containDownloadInfo(long gid) { return info != null && info.gid == gid; }
+        @Implementation protected boolean containDownloadInfo(long gid) { return downloaded && info != null && info.gid == gid; }
         @Implementation protected void changePageRange(GalleryInfo gallery, GalleryPageRange range, java.util.function.Consumer<String> error) {
             changed = true; submitted = range;
         }
+        @Implementation protected void changePageRange(GalleryInfo gallery, GalleryPageRange range, String label,
+                java.util.function.Consumer<String> error, Runnable ready) {
+            changed = true; submitted = range;
+        }
+        @Implementation protected void addPages(GalleryInfo gallery, GalleryPageRange pages, String label,
+                java.util.function.Consumer<String> error) { added = pages; }
     }
 }

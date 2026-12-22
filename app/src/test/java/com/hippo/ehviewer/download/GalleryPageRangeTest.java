@@ -19,6 +19,17 @@ public class GalleryPageRangeTest {
         }
         assertThrows(IllegalArgumentException.class, () -> GalleryPageRange.parse("1", 0));
     }
+    @Test public void rangesCombineAndCountTheirDifferences() {
+        GalleryPageRange first = GalleryPageRange.parse("1-20", 30), second = GalleryPageRange.parse("15-25", 30);
+        assertEquals("1-25", first.union(second).toString());
+        assertSame(first, first.union(null));
+        assertEquals(14, first.countMissingFrom(second));
+        assertEquals(5, second.countMissingFrom(first));
+        assertEquals(20, first.countMissingFrom(null));
+        assertFalse(first.isFull());
+        assertTrue(first.union(GalleryPageRange.parse("21-", 30)).isFull());
+        assertEquals("1-30", GalleryPageRange.all(30).toString());
+    }
     @Test public void sourceMappingUsesExactImmediateNextThenPreviousWithFirstPageFallback() {
         int[] pages = {9, 10, 19, 29};
         assertEquals(0, GalleryPageRange.positionForSourcePage(9, pages));

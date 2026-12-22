@@ -6,10 +6,20 @@
     <string name="range_download_full">ดาวน์โหลดทั้งแกลเลอรี</string>
     <string name="range_read_downloaded">อ่านเฉพาะช่วงที่ดาวน์โหลด</string>
     <string name="range_download_input_hint">ตัวอย่าง: 1,2,6-10,25-</string>
-    <string name="range_download_preview">%1$s · %2$d หน้า ภาพนอกช่วงนี้จะถูกลบออกจากโฟลเดอร์ดาวน์โหลดของแกลเลอรีนี้</string>
     <string name="range_download_invalid">ป้อนหมายเลขหน้าที่ถูกต้องตั้งแต่ 1 ถึง %1$d</string>
     <string name="range_download_busy">กำลังแก้ไขหรืออัปเดตแกลเลอรี โปรดลองใหม่เมื่อเสร็จสิ้น</string>
     <string name="range_download_missing_pages">ยังไม่ได้โหลดจำนวนหน้าของแกลเลอรี โปรดลองใหม่สักครู่</string>
     <string name="range_download_no_pages">ไม่มีหน้าที่ดาวน์โหลดและอ่านได้ในช่วงนี้</string>
     <string name="range_reader_progress">%1$d/%2$d · หน้า %3$d/%4$d</string>
+    <string name="range_download_summary">ทั้งหมด %1$d หน้า</string>
+    <string name="range_download_summary_range">ทั้งหมด %1$d หน้า · เลือกแล้ว %2$s</string>
+    <string name="range_download_summary_full">ทั้งหมด %1$d หน้า · ดาวน์โหลดทั้งแกลเลอรี</string>
+    <string name="range_download_add_preview">เพิ่ม %1$d หน้า รวมเป็น %2$d หน้า หน้าที่ดาวน์โหลดแล้วจะยังคงอยู่</string>
+    <string name="range_download_add_full">เพิ่ม %1$d หน้า แล้วจะครบทั้งแกลเลอรี</string>
+    <string name="range_download_nothing_new">หน้าเหล่านี้อยู่ในรายการดาวน์โหลดแล้ว</string>
+    <string name="range_download_action">ดาวน์โหลด (%1$d)</string>
+    <string name="range_download_keep">เก็บเฉพาะหน้านี้</string>
+    <string name="range_download_keep_message">หน้าที่เก็บไว้: %1$s\nจำนวนหน้าที่จะลบ: %2$d\n\nภาพที่ดาวน์โหลดแล้วของหน้าที่ลบ รวมถึงผลการแปลและการเพิ่มความละเอียดจะถูกลบ หากต้องการอ่านอีกครั้งต้องดาวน์โหลดใหม่</string>
+    <string name="range_download_keep_new">จำนวนหน้าที่จะดาวน์โหลดเพิ่ม: %1$d</string>
+    <string name="range_download_keep_action">ลบ (%1$d)</string>
 </resources>

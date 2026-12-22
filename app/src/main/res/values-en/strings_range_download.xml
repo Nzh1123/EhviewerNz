@@ -6,10 +6,20 @@
     <string name="range_download_full">Download full gallery</string>
     <string name="range_read_downloaded">Read downloaded range only</string>
     <string name="range_download_input_hint">For example: 1,2,6-10,25-</string>
-    <string name="range_download_preview">%1$s · %2$d pages. Images outside this range will be removed from this gallery’s download folder.</string>
     <string name="range_download_invalid">Enter valid page numbers from 1 to %1$d.</string>
     <string name="range_download_busy">The gallery is being modified or updated. Try again when it finishes.</string>
     <string name="range_download_missing_pages">Gallery page count has not loaded yet. Try again shortly.</string>
     <string name="range_download_no_pages">No readable downloaded pages in this range.</string>
     <string name="range_reader_progress">%1$d/%2$d · p%3$d/%4$d</string>
+    <string name="range_download_summary">Total pages: %1$d</string>
+    <string name="range_download_summary_range">Total pages: %1$d · Selected: %2$s</string>
+    <string name="range_download_summary_full">Total pages: %1$d · Downloading the full gallery</string>
+    <string name="range_download_add_preview">New pages: %1$d · Total afterwards: %2$d. Pages already downloaded are kept.</string>
+    <string name="range_download_add_full">New pages: %1$d. This completes the gallery.</string>
+    <string name="range_download_nothing_new">These pages are already part of the download.</string>
+    <string name="range_download_action">Download (%1$d)</string>
+    <string name="range_download_keep">Keep only these</string>
+    <string name="range_download_keep_message">Pages to keep: %1$s\nPages to remove: %2$d\n\nDownloaded images of the removed pages and their translation and super-resolution results will be deleted. Reading those pages again requires downloading them again.</string>
+    <string name="range_download_keep_new">Pages to download: %1$d</string>
+    <string name="range_download_keep_action">Remove (%1$d)</string>
 </resources>

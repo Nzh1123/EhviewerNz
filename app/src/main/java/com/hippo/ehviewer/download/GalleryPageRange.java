@@ -37,6 +37,33 @@ public final class GalleryPageRange {
         return new GalleryPageRange(totalPages, selected.stream().toArray());
     }
 
+    public static GalleryPageRange all(int totalPages) { return parse("1-", totalPages); }
+
+    /** Pages of either range. A null range adds nothing. */
+    public GalleryPageRange union(GalleryPageRange other) {
+        if (other == null) return this;
+        BitSet selected = bits();
+        selected.or(other.bits());
+        return new GalleryPageRange(Math.max(totalPages, other.totalPages), selected.stream().toArray());
+    }
+
+    /** Number of pages in this range which the other one lacks. A null range lacks all of them. */
+    public int countMissingFrom(GalleryPageRange other) {
+        if (other == null) return pages.length;
+        BitSet missing = bits();
+        missing.andNot(other.bits());
+        return missing.cardinality();
+    }
+
+    /** A range of every page is an ordinary full download. */
+    public boolean isFull() { return pages.length == totalPages; }
+
+    private BitSet bits() {
+        BitSet result = new BitSet(totalPages);
+        for (int page : pages) result.set(page);
+        return result;
+    }
+
     public boolean contains(int page) { return Arrays.binarySearch(pages, page) >= 0; }
     public int size() { return pages.length; }
     public int[] pages() { return pages.clone(); }

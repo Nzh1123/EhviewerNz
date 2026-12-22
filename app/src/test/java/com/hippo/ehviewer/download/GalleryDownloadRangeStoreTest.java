@@ -87,6 +87,58 @@ public class GalleryDownloadRangeStoreTest {
         assertNotNull(SpiderDen.findImageFile(directory, 10));
         assertEquals(30, GalleryDownloadRangeStore.downloadCount(gallery.gid, 30));
     }
+    @Test public void addingPagesKeepsExistingImagesWithoutRereadingThem() throws Exception {
+        store.apply(gallery, GalleryPageRange.parse("1-10", 30));
+        store.saveReadingPage(gallery.gid, 6);
+        imageValidations.clear();
+        store.add(gallery, GalleryPageRange.parse("21-25", 30));
+        assertEquals("1-10,21-25", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
+        assertEquals(6, GalleryDownloadRangeStore.peek(gallery.gid).readingPage());
+        assertFalse(GalleryDownloadRangeStore.peek(gallery.gid).pending());
+        for (int page = 0; page < 10; page++) assertNotNull(SpiderDen.findImageFile(directory, page));
+        assertTrue(imageValidations.isEmpty());
+        store.remove(gallery.gid);
+        store.restore(gallery.gid, directory);
+        assertEquals("1-10,21-25", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
+    }
+    @Test public void addingPagesAdoptsImagesOfARemovedDownloadRecord() throws Exception {
+        for (int page = 12; page < 30; page++) assertTrue(SpiderDen.findImageFile(directory, page).delete());
+        store.add(gallery, GalleryPageRange.parse("20-22", 30));
+        assertEquals("1-12,20-22", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
+        assertNotNull(SpiderDen.findImageFile(directory, 0));
+    }
+    @Test public void addingToAnInterruptedEditStillRemovesItsDeselectedPages() throws Exception {
+        store.apply(gallery, GalleryPageRange.parse("1-10", 30));
+        java.util.Map<Long, GalleryDownloadRangeStore.Entry> ranges = ReflectionHelpers.getField(store, "ranges");
+        ranges.put(gallery.gid, new GalleryDownloadRangeStore.Entry(GalleryPageRange.parse("1-5", 30), 0, true));
+        store.add(gallery, GalleryPageRange.parse("7", 30));
+        assertEquals("1-5,7", GalleryDownloadRangeStore.peek(gallery.gid).range().toString());
+        assertFalse(GalleryDownloadRangeStore.peek(gallery.gid).pending());
+        assertNull(SpiderDen.findImageFile(directory, 5));
+        assertNotNull(SpiderDen.findImageFile(directory, 6));
+    }
+    @Test public void selectingEveryPageBecomesAFullDownloadAndKeepsTheReadingPosition() throws Exception {
+        com.hippo.ehviewer.spider.SpiderInfo full = new com.hippo.ehviewer.spider.SpiderInfo();
+        full.gid = gallery.gid; full.token = gallery.token; full.pages = 30; full.startPage = 3;
+        full.previewPages = 1; full.previewPerPage = 40; full.pTokenMap = new android.util.SparseArray<>();
+        full.pTokenMap.put(4, "abcdef0123");
+        try (OutputStream output = directory.findFile(".ehviewer").openOutputStream()) { full.write(output); }
+        store.apply(gallery, GalleryPageRange.parse("1-20", 30));
+        store.saveReadingPage(gallery.gid, 14);
+        store.add(gallery, GalleryPageRange.parse("21-", 30));
+        assertFalse(GalleryDownloadRangeStore.isRange(gallery.gid));
+        assertNull(directory.findFile(GalleryDownloadRangeStore.FILENAME));
+        com.hippo.ehviewer.spider.SpiderInfo saved =
+                com.hippo.ehviewer.spider.SpiderInfo.read(directory.findFile(".ehviewer"));
+        assertEquals(14, saved.startPage);
+        assertEquals("abcdef0123", saved.pTokenMap.get(4));
+        // The full gallery's own progress is never moved back.
+        store.apply(gallery, GalleryPageRange.parse("1-20", 30));
+        store.saveReadingPage(gallery.gid, 2);
+        store.apply(gallery, GalleryPageRange.parse("1-30", 30));
+        assertFalse(GalleryDownloadRangeStore.isRange(gallery.gid));
+        assertEquals(14, com.hippo.ehviewer.spider.SpiderInfo.read(directory.findFile(".ehviewer")).startPage);
+    }
     @Test public void rangeSurvivesRestartAndCanBeRecoveredFromTheDirectorySidecar() throws Exception {
         store.apply(gallery, GalleryPageRange.parse("-5,25-", 30));
         ReflectionHelpers.setStaticField(GalleryDownloadRangeStore.class, "instance", null);

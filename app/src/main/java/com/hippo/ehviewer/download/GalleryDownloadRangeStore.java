@@ -6,6 +6,8 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.spider.SpiderDen;
+import com.hippo.ehviewer.spider.SpiderInfo;
+import com.hippo.ehviewer.spider.SpiderQueen;
 import com.hippo.unifile.UniFile;
 import org.json.JSONObject;
 import java.io.FilterOutputStream;
@@ -197,41 +199,114 @@ public final class GalleryDownloadRangeStore {
         } catch (Exception e) { Log.w("DownloadRange", "Unable to restore range metadata", e); }
     }
 
-    /** Worker only; selected files retain their original source-page filenames. */
+    /**
+     * Worker only; makes the range the whole download and deletes every other page. Selected files
+     * retain their original source-page filenames. Null, or a range of every page, is a full download.
+     */
     public void apply(GalleryInfo gallery, @Nullable GalleryPageRange range) throws Exception {
         ReentrantReadWriteLock.WriteLock write = lock(gallery.gid).writeLock();
         write.lockInterruptibly();
         try {
-            UniFile directory = SpiderDen.getGalleryDownloadDir(gallery);
-            if (directory == null || !directory.ensureDir()) throw new IOException("Download directory unavailable");
-            if (range == null) {
-                for (String name : new String[]{FILENAME, FILENAME + ".bak", FILENAME + ".tmp"}) {
-                    UniFile sidecar = directory.findFile(name);
-                    if (sidecar != null && !sidecar.delete()) throw new IOException("Unable to remove range metadata");
-                }
-                remove(gallery.gid);
-                return;
-            }
-            Entry previous = peek(gallery.gid);
-            Entry next = new Entry(range, previous != null ? previous.readingPage : 0, true);
-            save(gallery.gid, next);
-            writeSidecar(directory, gallery.gid, next);
-            UniFile[] files = directory.listFiles();
-            if (files == null) throw new IOException("Unable to list download directory");
-            for (UniFile file : files) {
-                String name = file.getName();
-                if (name == null || !name.matches("[0-9]{8}\\.(?i:jpg|jpeg|png|gif|webp)")) continue;
-                int page = Integer.parseInt(name.substring(0, 8)) - 1;
-                if ((!range.contains(page) || !SpiderDen.isReadableImage(file)) && !file.delete())
-                    throw new IOException("Unable to remove page " + (page + 1));
-            }
-            com.hippo.ehviewer.gallery.RangeDownloadProcessing.prune(application, gallery.gid, directory, range.pages());
-            next = new Entry(range, next.readingPage, false);
-            writeSidecar(directory, gallery.gid, next);
-            save(gallery.gid, next);
-            changed(gallery.gid);
+            UniFile directory = openDirectory(gallery);
+            if (range == null || range.isFull()) removeRange(gallery.gid, directory);
+            else replaceRange(gallery.gid, directory, range);
         } finally { write.unlock(); }
     }
+
+    /** Worker only; adds pages to the download without deleting or rereading the existing ones. */
+    public void add(GalleryInfo gallery, GalleryPageRange pages) throws Exception {
+        ReentrantReadWriteLock.WriteLock write = lock(gallery.gid).writeLock();
+        write.lockInterruptibly();
+        try {
+            UniFile directory = openDirectory(gallery);
+            Entry previous = peek(gallery.gid);
+            GalleryPageRange range = pages.union(previous != null ? previous.range : null);
+            // Images left behind by a removed download record are kept as well.
+            if (previous == null) range = range.union(existingPages(directory, range.totalPages));
+            if (range.isFull()) {
+                removeRange(gallery.gid, directory);
+            } else if (previous != null && previous.pending) {
+                // The interrupted edit may still have deselected pages to delete.
+                replaceRange(gallery.gid, directory, range);
+            } else {
+                Entry next = new Entry(range, previous != null ? previous.readingPage : 0, false);
+                save(gallery.gid, new Entry(range, next.readingPage, true));
+                writeSidecar(directory, gallery.gid, next);
+                save(gallery.gid, next);
+                changed(gallery.gid);
+            }
+        } finally { write.unlock(); }
+    }
+
+    private static UniFile openDirectory(GalleryInfo gallery) throws IOException {
+        UniFile directory = SpiderDen.getGalleryDownloadDir(gallery);
+        if (directory == null || !directory.ensureDir()) throw new IOException("Download directory unavailable");
+        return directory;
+    }
+
+    private static UniFile[] listFiles(UniFile directory) throws IOException {
+        UniFile[] files = directory.listFiles();
+        if (files == null) throw new IOException("Unable to list download directory");
+        return files;
+    }
+
+    /** Zero-based source page of a downloaded image, or -1 for any other file. */
+    private static int imagePage(UniFile file) {
+        String name = file.getName();
+        return name != null && name.matches("[0-9]{8}\\.(?i:jpg|jpeg|png|gif|webp)")
+                ? Integer.parseInt(name.substring(0, 8)) - 1 : -1;
+    }
+
+    @Nullable private static GalleryPageRange existingPages(UniFile directory, int totalPages) throws IOException {
+        StringBuilder pages = new StringBuilder();
+        for (UniFile file : listFiles(directory)) {
+            int page = imagePage(file);
+            if (page >= 0 && page < totalPages) pages.append(pages.length() > 0 ? "," : "").append(page + 1);
+        }
+        return pages.length() > 0 ? GalleryPageRange.parse(pages.toString(), totalPages) : null;
+    }
+
+    private void removeRange(long gid, UniFile directory) throws IOException {
+        for (String name : new String[]{FILENAME, FILENAME + ".bak", FILENAME + ".tmp"}) {
+            UniFile sidecar = directory.findFile(name);
+            if (sidecar != null && !sidecar.delete()) throw new IOException("Unable to remove range metadata");
+        }
+        Entry previous = peek(gid);
+        if (previous != null) carryReadingPage(gid, directory, previous.readingPage);
+        remove(gid);
+    }
+
+    /** The full gallery keeps its own progress. Continue from the range if that got further. */
+    private static void carryReadingPage(long gid, UniFile directory, int page) {
+        Integer known = SpiderQueen.peekStartPage(gid);
+        UniFile file = directory.findFile(SpiderQueen.SPIDER_INFO_FILENAME);
+        SpiderInfo info = file != null ? SpiderInfo.read(file) : null;
+        if (info == null || info.gid != gid || page <= info.startPage || (known != null && page <= known)) return;
+        info.startPage = page;
+        try (OutputStream output = file.openOutputStream()) {
+            info.write(output);
+            SpiderQueen.recordReadingProgress(gid, page);
+        } catch (IOException e) { Log.w("DownloadRange", "Unable to keep range progress", e); }
+    }
+
+    private void replaceRange(long gid, UniFile directory, GalleryPageRange range) throws Exception {
+        Entry previous = peek(gid);
+        Entry next = new Entry(range, previous != null ? previous.readingPage : 0, true);
+        save(gid, next);
+        writeSidecar(directory, gid, next);
+        for (UniFile file : listFiles(directory)) {
+            int page = imagePage(file);
+            if (page < 0) continue;
+            if ((!range.contains(page) || !SpiderDen.isReadableImage(file)) && !file.delete())
+                throw new IOException("Unable to remove page " + (page + 1));
+        }
+        com.hippo.ehviewer.gallery.RangeDownloadProcessing.prune(application, gid, directory, range.pages());
+        next = new Entry(range, next.readingPage, false);
+        writeSidecar(directory, gid, next);
+        save(gid, next);
+        changed(gid);
+    }
+
     private void writeSidecar(UniFile directory, long gid, Entry entry) throws Exception {
         UniFile file = directory.createFile(FILENAME + ".tmp");
         if (file == null) throw new IOException("Unable to create range metadata");

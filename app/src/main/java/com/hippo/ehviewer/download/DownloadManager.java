@@ -107,6 +107,8 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
     @Nullable
     private SpiderQueen mCurrentSpider;
     private volatile long mDownloadGeneration;
+    /** Queue places of galleries stopped for a page range edit, until they are started again. */
+    private final Map<Long, Integer> mPageRangeQueuePositions = new HashMap<>();
     private final Map<Integer, String> mGalleryUpdatePageErrors = new java.util.TreeMap<>();
 
     private final ConcurrentPool<NotifyTask> mNotifyTaskPool = new ConcurrentPool<>(5);
@@ -651,8 +653,9 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             if (!isDownloadActive(info.gid)) {
                 // Set state DownloadInfo.STATE_WAIT
                 info.state = DownloadInfo.STATE_WAIT;
-                // Add to wait list
-                mWaitList.add(info);
+                // Add to wait list, where it was before its page range was edited
+                Integer position = mPageRangeQueuePositions.remove(info.gid);
+                mWaitList.add(position != null ? Math.min(position, mWaitList.size()) : mWaitList.size(), info);
                 // Update in DB
                 EhDB.putDownloadInfo(info);
                 // Notify state update
@@ -719,19 +722,48 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                                @Nullable String label,
                                @Nullable java.util.function.Consumer<String> onError,
                                @Nullable Runnable onReady) {
+        GalleryPageRange target = range != null && range.isFull() ? null : range;
         GalleryDownloadRangeStore.Entry previous = GalleryDownloadRangeStore.peek(gallery.gid);
         DownloadInfo before = getDownloadInfo(gallery.gid);
-        if (range != null && previous != null && !previous.pending() && before != null
-                && before.state == DownloadInfo.STATE_FINISH
-                && range.toString().equals(previous.range().toString())) return;
+        if (onReady == null && before != null && before.state == DownloadInfo.STATE_FINISH
+                && (target == null ? previous == null : previous != null && !previous.pending()
+                && target.toString().equals(previous.range().toString()))) return;
+        editPageRange(gallery, label, onError, onReady,
+                () -> GalleryDownloadRangeStore.get(mContext).apply(gallery, target));
+    }
+
+    /**
+     * Downloads more pages of a gallery and keeps those it already has. Only a new download uses
+     * the label, and it becomes a range download unless the pages complete the gallery.
+     */
+    public void addPages(GalleryInfo gallery, GalleryPageRange pages, @Nullable String label,
+                         @Nullable java.util.function.Consumer<String> onError) {
+        GalleryDownloadRangeStore.Entry previous = GalleryDownloadRangeStore.peek(gallery.gid);
+        DownloadInfo before = getDownloadInfo(gallery.gid);
+        if (before != null && (previous == null
+                || (!previous.pending() && pages.countMissingFrom(previous.range()) == 0))) {
+            // The download already covers these pages, so it only has to run.
+            if (before.state != DownloadInfo.STATE_FINISH) requestStart(before);
+            return;
+        }
+        editPageRange(gallery, label, onError, null,
+                () -> GalleryDownloadRangeStore.get(mContext).add(gallery, pages));
+    }
+
+    private interface PageRangeEdit { void run() throws Exception; }
+
+    private void editPageRange(GalleryInfo gallery, @Nullable String label,
+                               @Nullable java.util.function.Consumer<String> onError,
+                               @Nullable Runnable onReady, PageRangeEdit edit) {
         if (gallery.gid <= 0 || (gallery instanceof DownloadInfo local && local.archiveUri != null)
                 || GalleryUpdateManager.getPlan(gallery.gid) != null
                 || !GalleryDownloadRangeStore.beginEdit(gallery.gid)) {
             if (onError != null) onError.accept(mContext.getString(R.string.range_download_busy));
             return;
         }
-        stopDownloadInternal(gallery.gid);
         DownloadInfo existing = getDownloadInfo(gallery.gid);
+        int position = mCurrentTask != null && mCurrentTask.gid == gallery.gid ? 0 : mWaitList.indexOf(existing);
+        stopDownloadInternal(gallery.gid);
         if (existing == null) addDownload(gallery, label, DownloadInfo.STATE_NONE);
         DownloadInfo info = getDownloadInfo(gallery.gid);
         if (info != null) {
@@ -744,7 +776,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             try {
                 UniFile directory = SpiderDen.getGalleryDownloadDir(gallery);
                 com.hippo.ehviewer.gallery.RangeDownloadProcessing.stop(gallery.gid, directory);
-                GalleryDownloadRangeStore.get(mContext).apply(gallery, range);
+                edit.run();
             } catch (Exception e) { error = ExceptionUtils.getReadableString(e); }
             String failure = error;
             SimpleHandler.getInstance().post(() -> {
@@ -754,21 +786,29 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                     info.state = DownloadInfo.STATE_FAILED;
                     info.legacy = Math.max(1, info.legacy);
                     EhDB.putDownloadInfo(info);
+                    // Without its range, retrying a new entry would download the full gallery.
+                    if (existing == null && !GalleryDownloadRangeStore.isRange(gallery.gid)) deleteDownload(gallery.gid);
                     if (onError != null) onError.accept(failure);
+                    // The queue was held for this gallery if it was the one downloading.
+                    ensureDownload();
                 } else {
                     info.state = DownloadInfo.STATE_NONE;
                     info.legacy = -1;
                     EhDB.putDownloadInfo(info);
-                    Intent intent = new Intent(mContext, DownloadService.class)
-                            .setAction(DownloadService.ACTION_START)
-                            .putExtra(DownloadService.KEY_GALLERY_INFO, info)
-                            .putExtra(DownloadService.KEY_LABEL, info.label);
+                    if (position >= 0) mPageRangeQueuePositions.put(info.gid, position);
                     if (onReady != null) onReady.run();
-                    else mContext.startService(intent);
+                    else requestStart(info);
                 }
                 for (DownloadInfoListener listener : mDownloadInfoListeners) listener.onUpdateAll();
             });
         });
+    }
+
+    private void requestStart(DownloadInfo info) {
+        mContext.startService(new Intent(mContext, DownloadService.class)
+                .setAction(DownloadService.ACTION_START)
+                .putExtra(DownloadService.KEY_GALLERY_INFO, info)
+                .putExtra(DownloadService.KEY_LABEL, info.label));
     }
 
     /** Starts a waiting gallery immediately, preserving the order of all other downloads. */

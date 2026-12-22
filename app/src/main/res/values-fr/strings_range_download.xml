@@ -6,10 +6,20 @@
     <string name="range_download_full">Télécharger toute la galerie</string>
     <string name="range_read_downloaded">Lire uniquement la plage téléchargée</string>
     <string name="range_download_input_hint">Par exemple : 1,2,6-10,25-</string>
-    <string name="range_download_preview">%1$s · %2$d pages. Les images hors de cette plage seront supprimées du dossier de téléchargement de cette galerie.</string>
     <string name="range_download_invalid">Saisissez des numéros de page valides de 1 à %1$d.</string>
     <string name="range_download_busy">La galerie est en cours de modification ou de mise à jour. Réessayez une fois l’opération terminée.</string>
     <string name="range_download_missing_pages">Le nombre de pages de la galerie n’est pas encore chargé. Réessayez dans un instant.</string>
     <string name="range_download_no_pages">Aucune page téléchargée lisible dans cette plage.</string>
     <string name="range_reader_progress">%1$d/%2$d · p. %3$d/%4$d</string>
+    <string name="range_download_summary">Total de pages : %1$d</string>
+    <string name="range_download_summary_range">Total de pages : %1$d · Sélection : %2$s</string>
+    <string name="range_download_summary_full">Total de pages : %1$d · Téléchargement de toute la galerie</string>
+    <string name="range_download_add_preview">Nouvelles pages : %1$d · Total ensuite : %2$d. Les pages déjà téléchargées sont conservées.</string>
+    <string name="range_download_add_full">Nouvelles pages : %1$d. La galerie sera alors complète.</string>
+    <string name="range_download_nothing_new">Ces pages font déjà partie du téléchargement.</string>
+    <string name="range_download_action">Télécharger (%1$d)</string>
+    <string name="range_download_keep">Ne garder que celles-ci</string>
+    <string name="range_download_keep_message">Pages conservées : %1$s\nPages à supprimer : %2$d\n\nLes images téléchargées des pages supprimées ainsi que leurs résultats de traduction et de super-résolution seront effacés. Il faudra les télécharger à nouveau pour les relire.</string>
+    <string name="range_download_keep_new">Pages à télécharger : %1$d</string>
+    <string name="range_download_keep_action">Supprimer (%1$d)</string>
 </resources>

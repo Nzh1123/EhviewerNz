@@ -165,6 +165,42 @@ public class DownloadPriorityTest {
         }
     }
 
+    private void finishEdit(long gid) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (GalleryDownloadRangeStore.isEditing(gid) && System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            Thread.sleep(10);
+        }
+        assertFalse(GalleryDownloadRangeStore.isEditing(gid));
+    }
+
+    @Test public void failedPageAdditionNeverTurnsIntoAFullDownload() throws Exception {
+        // A download location which is not a directory makes the edit fail.
+        java.io.File location = java.io.File.createTempFile("range", null);
+        Settings.putDownloadLocation(com.hippo.unifile.UniFile.fromFile(location));
+        DownloadInfo gallery = new DownloadInfo(9);
+        gallery.token = "token"; gallery.title = "New"; gallery.pages = 30;
+        List<String> errors = new java.util.ArrayList<>();
+        manager.addPages(gallery, GalleryPageRange.parse("1-5", 30), null, errors::add);
+        assertNotNull(manager.getDownloadInfo(9));
+        finishEdit(9);
+        assertEquals(1, errors.size());
+        assertNull("Retrying the entry would fetch all pages", manager.getDownloadInfo(9));
+        assertTrue(location.delete());
+    }
+
+    @Test public void editedDownloadReturnsToItsQueuePlace() {
+        java.util.Map<Long, Integer> positions = ReflectionHelpers.getField(manager, "mPageRangeQueuePositions");
+        manager.stopDownload(3);
+        positions.put(3L, 1);
+        manager.startDownload(downloads.get(2), null);
+        assertQueue(2L, 3L, 4L);
+        assertTrue(positions.isEmpty());
+        manager.stopDownload(2);
+        manager.startDownload(downloads.get(1), null);
+        assertQueue(3L, 4L, 2L);
+    }
+
     private void assertCurrent(long gid) {
         DownloadInfo current = ReflectionHelpers.getField(manager, "mCurrentTask");
         assertNotNull(current);
