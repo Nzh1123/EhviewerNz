@@ -40,40 +40,64 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
 
     override suspend fun translateDetailed(queries: List<String>, onCompleted: suspend (Map<Int, String>) -> Unit):
         LlmTranslator.TranslateResult {
-        val shifted = sortedSetOf<Int>()
-        val result = LlmBatching.translateIndexed(queries, onAccepted = { batch, offset, accepted ->
-            if (accepted.error == null && accepted.missingIndices.isEmpty()) {
-                val completed = batch.indices.filter { batch[it].isNotBlank() }
-                    .associate { index -> (offset + index) to accepted.translations[index] }
+        val translations = queries.toMutableList()
+        val missing = queries.indices.filterTo(sortedSetOf()) { queries[it].isNotBlank() }
+        val errors = linkedSetOf<String>()
+        var usage: Usage? = null
+        var pending = queries.indices.toList()
+        var retry = false
+        while (pending.isNotEmpty()) {
+            val pass = translatePass(pending, queries, retry) { completed ->
+                completed.forEach { (index, text) -> translations[index] = text }
+                missing.removeAll(completed.keys)
                 if (completed.isNotEmpty()) onCompleted(completed)
             }
-        }) { batch, offset ->
-            val parsed = delegate.translateDetailed(batch)
-            val regions = batch.indices.filter { batch[it].isNotBlank() }
-            if (!missingSuffix(regions, parsed.missingIndices)) parsed else {
-                // Every later ID may belong to the following source; no region of this reply is reliable.
-                regions.mapTo(shifted) { offset + it }
-                parsed.copy(translations = batch, error = null, missingIndices = regions.toSet())
-            }
-        }
-        if (shifted.isEmpty()) return result
-        // One source per request has an unambiguous destination. Retry outside LlmBatching so a
-        // checkpoint failure is not mistaken for an exhausted output budget.
-        val translations = result.translations.toMutableList()
-        val missing = result.missingIndices.toMutableSet()
-        val errors = listOfNotNull(result.error).toMutableList()
-        var usage = result.usage
-        for (index in shifted) {
-            val single = LlmBatching.translate(listOf(queries[index])) { delegate.translateDetailed(it) }
-            usage = LlmBatching.addUsage(usage, single.usage)
-            if (single.error == null && single.missingIndices.isEmpty()) {
-                translations[index] = single.translations.single()
-                missing.remove(index)
-                onCompleted(mapOf(index to translations[index]))
-            } else errors.add(single.error ?: "API returned no translation for an isolated region")
+            usage = LlmBatching.addUsage(usage, pass.usage)
+            pass.error?.let(errors::add)
+            // A reply which omitted regions translated others, so this list always gets shorter.
+            pending = pass.omitted
+            retry = true
         }
         return LlmTranslator.TranslateResult(translations, usage,
-            errors.distinct().takeIf { it.isNotEmpty() }?.joinToString("; "), missing)
+            if (missing.isEmpty()) null else errors.joinToString("; ").ifEmpty { "API omitted regions" }, missing)
+    }
+
+    private class Pass(val usage: Usage?, val error: String?, val omitted: List<Int>)
+
+    /** Number and send [indices] once. LlmBatching halves replies which cannot be used as a whole. */
+    private suspend fun translatePass(indices: List<Int>, queries: List<String>, retry: Boolean,
+                                      onAccepted: suspend (Map<Int, String>) -> Unit): Pass {
+        val omitted = mutableListOf<Int>()
+        var discarded: Usage? = null
+        var shifted = false
+        val result = LlmBatching.translateIndexed(indices.map(queries::get), onAccepted = { batch, offset, reply ->
+            onAccepted(batch.indices.filter { batch[it].isNotBlank() && it !in reply.missingIndices }
+                .associate { indices[offset + it] to reply.translations[it] })
+        }) { batch, offset ->
+            val regions = batch.indices.filter { batch[it].isNotBlank() }
+            val reply = try { delegate.translateDetailed(batch) } catch (error: TranslationRequestFailure) {
+                // The first pass already produced a usable page. Keep it instead of failing the page.
+                if (!retry) throw error
+                return@translateIndexed LlmTranslator.TranslateResult(batch, error = error.message,
+                    missingIndices = regions.toSet())
+            }
+            val absent = reply.missingIndices
+            when {
+                absent.isEmpty() -> reply
+                // Every later ID may belong to the following source; no region of this reply is reliable.
+                // After that a half without any usable ID is worth splitting too.
+                absent == regions.takeLast(absent.size).toSet() && regions.size > 1 &&
+                    (shifted || absent.size < regions.size) -> {
+                    shifted = true
+                    discarded = LlmBatching.addUsage(discarded, reply.usage)
+                    null
+                }
+                // Later IDs prove that the numbering was kept, so only the gaps are asked again.
+                absent.size < regions.size -> reply.also { absent.mapTo(omitted) { indices[offset + it] } }
+                else -> reply
+            }
+        }
+        return Pass(LlmBatching.addUsage(discarded, result.usage), result.error, omitted)
     }
 
     /** Settings diagnostics use the same single-sentence protocol as native GGUF. */
@@ -146,11 +170,4 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
     }
 
     private class UnsupportedTemperature : IOException("API does not accept temperature")
-
-    private companion object {
-        /** A complete reply with only IDs 1..k usually merged two sources and shifted later IDs. */
-        fun missingSuffix(regions: List<Int>, missing: Set<Int>): Boolean =
-            missing.isNotEmpty() && missing.size < regions.size &&
-                missing == regions.subList(regions.size - missing.size, regions.size).toSet()
-    }
 }

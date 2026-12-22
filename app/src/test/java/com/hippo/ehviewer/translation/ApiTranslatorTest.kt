@@ -265,15 +265,66 @@ class ApiTranslatorTest {
         }
     }
 
-    @Test fun partialNumberedOutputFallsBackOnlyTheMissingRegionAndReportsTheError() = runBlocking<Unit> {
+    @Test fun missingRegionThatStaysMissingFallsBackAndReportsTheError() = runBlocking<Unit> {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"<|2>|谢谢"}}]}"""))
+            server.enqueue(sampleResponse("没有编号"))
             ApiTranslator(options(server)).use { translator ->
                 val result = translator.translateDetailed(listOf("こんにちは", "ありがとう"))
                 assertEquals(listOf("こんにちは", "谢谢"), result.translations)
+                assertEquals(setOf(0), result.missingIndices)
                 assertNotNull(result.error)
             }
-            assertEquals(1, server.requestCount)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun onlyRegionsOmittedBetweenOthersAreRequestedAgain() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("<|1|>甲\n<|4|>丁\n<|6|>己"))
+            server.enqueue(sampleResponse("<|2|>丙\n<|3|>戊"))
+            server.enqueue(sampleResponse("<|1|>乙"))
+            ApiTranslator(options(server)).use { translator ->
+                val checkpoints = mutableListOf<Map<Int, String>>()
+                val result = translator.translateDetailed(listOf("a", "b", "c", "d", "e", "f")) { checkpoints.add(it) }
+                assertEquals(listOf("甲", "乙", "丙", "丁", "戊", "己"), result.translations)
+                assertEquals(emptySet<Int>(), result.missingIndices)
+                assertNull(result.error)
+                assertEquals(listOf(mapOf(0 to "甲", 3 to "丁", 5 to "己"), mapOf(2 to "丙", 4 to "戊"), mapOf(1 to "乙")), checkpoints)
+                assertEquals(Usage(60, 24), result.usage)
+            }
+            assertEquals(3, server.requestCount)
+            assertEquals(listOf("<|1|>a\n<|2|>b\n<|3|>c\n<|4|>d\n<|5|>e\n<|6|>f", "<|1|>b\n<|2|>c\n<|3|>e", "<|1|>b"),
+                List(3) { lastUserContent(server) })
+        }
+    }
+
+    @Test fun failedRequestForOmittedRegionsKeepsTheRestOfThePage() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("<|1|>甲\n<|3|>丙"))
+            server.enqueue(MockResponse().setResponseCode(400))
+            ApiTranslator(options(server)).use { translator ->
+                val result = translator.translateDetailed(listOf("a", "b", "c"))
+                assertEquals(listOf("甲", "b", "丙"), result.translations)
+                assertEquals(setOf(1), result.missingIndices)
+                assertNotNull(result.error)
+            }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun oneDroppedTrailingRegionDoesNotRequestThePageRegionByRegion() = runBlocking<Unit> {
+        fun numbered(count: Int) = sampleResponse((1..count).joinToString("\n") { "<|$it|>译$it" })
+        MockWebServer().use { server ->
+            server.enqueue(numbered(19))
+            server.enqueue(numbered(10))
+            server.enqueue(numbered(10))
+            ApiTranslator(options(server)).use { translator ->
+                val result = translator.translateDetailed(List(20) { "source $it" })
+                assertNull(result.error)
+                assertEquals((1..10).map { "译$it" } + (1..10).map { "译$it" }, result.translations)
+            }
+            assertEquals(3, server.requestCount)
         }
     }
 
@@ -281,11 +332,13 @@ class ApiTranslatorTest {
         JSONObject(server.takeRequest(1, TimeUnit.SECONDS)!!.body.readUtf8()).getJSONArray("messages")
             .let { it.getJSONObject(it.length() - 1).getString("content") }
 
-    @Test fun shiftedRegionIdsAreRetriedOneSourceAtATimeBeforeAnyCheckpoint() = runBlocking<Unit> {
+    @Test fun shiftedRegionIdsAreHalvedUntilUnambiguousBeforeAnyCheckpoint() = runBlocking<Unit> {
         MockWebServer().use { server ->
             // b and c were merged, so d's translation arrived as region 3 and region 4 is missing.
             server.enqueue(sampleResponse("<|1|>甲\n<|2|>乙丙\n<|3|>丁"))
-            for (text in listOf("甲", "乙", "丙", "丁")) server.enqueue(sampleResponse("<|1|>$text"))
+            server.enqueue(sampleResponse("<|1|>甲\n<|2|>乙"))
+            server.enqueue(sampleResponse("<|1|>丙丁"))
+            for (text in listOf("丙", "丁")) server.enqueue(sampleResponse("<|1|>$text"))
             ApiTranslator(options(server)).use { translator ->
                 val checkpoints = mutableListOf<Map<Int, String>>()
                 val result = translator.translateDetailed(listOf("a", "b", "c", "d")) { checkpoints.add(it) }
@@ -293,11 +346,11 @@ class ApiTranslatorTest {
                 assertEquals(emptySet<Int>(), result.missingIndices)
                 assertNull(result.error)
                 assertEquals("The shifted reply must never be checkpointed",
-                    listOf(mapOf(0 to "甲"), mapOf(1 to "乙"), mapOf(2 to "丙"), mapOf(3 to "丁")), checkpoints)
+                    listOf(mapOf(0 to "甲", 1 to "乙"), mapOf(2 to "丙"), mapOf(3 to "丁")), checkpoints)
                 assertEquals(Usage(100, 40), result.usage)
             }
             assertEquals(5, server.requestCount)
-            assertEquals(listOf("<|1|>a\n<|2|>b\n<|3|>c\n<|4|>d", "<|1|>a", "<|1|>b", "<|1|>c", "<|1|>d"),
+            assertEquals(listOf("<|1|>a\n<|2|>b\n<|3|>c\n<|4|>d", "<|1|>a\n<|2|>b", "<|1|>c\n<|2|>d", "<|1|>c", "<|1|>d"),
                 List(5) { lastUserContent(server) })
         }
     }
@@ -306,6 +359,7 @@ class ApiTranslatorTest {
         MockWebServer().use { server ->
             server.enqueue(sampleResponse("<|1|>甲\n<|2|>乙丙"))
             server.enqueue(sampleResponse("<|1|>甲"))
+            server.enqueue(sampleResponse("乙丙")) // Without any ID the remaining half is split as well.
             // The reader protocol still requires the marker for a single region.
             server.enqueue(sampleResponse("乙"))
             server.enqueue(sampleResponse("<|1|>丙"))
@@ -317,7 +371,7 @@ class ApiTranslatorTest {
                 assertNotNull(result.error)
                 assertEquals(listOf(mapOf(0 to "甲"), mapOf(2 to "丙")), checkpoints)
             }
-            assertEquals(4, server.requestCount)
+            assertEquals(5, server.requestCount)
         }
     }
 
