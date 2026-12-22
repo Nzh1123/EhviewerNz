@@ -13,21 +13,23 @@ public final class GalleryPageRange {
         this.pages = pages;
     }
 
+    /**
+     * Reads pages such as "1,2,6-10,25-". Any usual separator, dash or digit form is accepted, as
+     * Chinese and Japanese keyboards produce them in place of the ASCII ones.
+     */
     public static GalleryPageRange parse(String input, int totalPages) {
-        if (totalPages <= 0 || input == null || input.trim().isEmpty()) throw new IllegalArgumentException();
+        if (totalPages <= 0 || input == null) throw new IllegalArgumentException();
         BitSet selected = new BitSet();
-        for (String item : input.replace('，', ',').split(",", -1)) {
-            String part = item.trim();
-            if (!part.matches("[0-9]+|[0-9]*\\s*-\\s*[0-9]*")) throw new IllegalArgumentException();
+        for (String part : normalize(input).split("[,\\s]+")) {
+            if (part.isEmpty()) continue;
+            if (!part.matches("[0-9]+|[0-9]+-[0-9]*|-[0-9]+")) throw new IllegalArgumentException();
             try {
                 int dash = part.indexOf('-');
                 int first, last;
                 if (dash < 0) first = last = Integer.parseInt(part);
                 else {
-                    String left = part.substring(0, dash).trim(), right = part.substring(dash + 1).trim();
-                    if (left.isEmpty() && right.isEmpty()) throw new IllegalArgumentException();
-                    first = left.isEmpty() ? 1 : Integer.parseInt(left);
-                    last = right.isEmpty() ? totalPages : Integer.parseInt(right);
+                    first = dash == 0 ? 1 : Integer.parseInt(part.substring(0, dash));
+                    last = dash == part.length() - 1 ? totalPages : Integer.parseInt(part.substring(dash + 1));
                 }
                 if (first < 1 || last < first || last > totalPages) throw new IllegalArgumentException();
                 selected.set(first - 1, last);
@@ -35,6 +37,19 @@ public final class GalleryPageRange {
         }
         if (selected.isEmpty()) throw new IllegalArgumentException();
         return new GalleryPageRange(totalPages, selected.stream().toArray());
+    }
+
+    private static String normalize(String input) {
+        StringBuilder result = new StringBuilder(input.length());
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            if (Character.isDigit(c)) result.append(Character.digit(c, 10));
+            else if ("，、;；".indexOf(c) >= 0) result.append(',');
+            else if ("‐‑‒–—―−－~～〜".indexOf(c) >= 0) result.append('-');
+            else result.append(c == '\u3000' ? ' ' : c);
+        }
+        // "6 - 10" is one range, although spaces also separate pages.
+        return result.toString().replaceAll("(?<=[0-9])\\s*-\\s*(?=[0-9])", "-");
     }
 
     public static GalleryPageRange all(int totalPages) { return parse("1-", totalPages); }
@@ -53,6 +68,14 @@ public final class GalleryPageRange {
         BitSet missing = bits();
         missing.andNot(other.bits());
         return missing.cardinality();
+    }
+
+    /** The other pages of the gallery, or null if there are none. */
+    public GalleryPageRange complement() {
+        if (isFull()) return null;
+        BitSet others = bits();
+        others.flip(0, totalPages);
+        return new GalleryPageRange(totalPages, others.stream().toArray());
     }
 
     /** A range of every page is an ordinary full download. */
@@ -77,6 +100,12 @@ public final class GalleryPageRange {
             if (last != first) result.append('-').append(last + 1);
         }
         return result.toString();
+    }
+
+    /** Page numbers for a list entry, which has no room for many separate parts. */
+    public String toShortString() {
+        String[] parts = toString().split(",");
+        return parts.length <= 2 ? String.join(",", parts) : parts[0] + "," + parts[1] + ",…";
     }
 
     public static int positionForSourcePage(int page, int[] available) {

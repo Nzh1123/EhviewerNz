@@ -22,4 +22,8 @@
     <string name="range_download_keep_message">Pages conservées : %1$s\nPages à supprimer : %2$d\n\nLes images téléchargées des pages supprimées ainsi que leurs résultats de traduction et de super-résolution seront effacés. Il faudra les télécharger à nouveau pour les relire.</string>
     <string name="range_download_keep_new">Pages à télécharger : %1$d</string>
     <string name="range_download_keep_action">Supprimer (%1$d)</string>
+    <string name="range_download_option_all">Toutes les pages</string>
+    <string name="range_download_option_remaining">Restantes (%1$d)</string>
+    <string name="range_download_option_from">À partir de la page %1$d</string>
+    <string name="range_download_option_selected">Pages sélectionnées</string>
 </resources>

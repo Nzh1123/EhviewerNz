@@ -13,11 +13,24 @@ public class GalleryPageRangeTest {
         assertArrayEquals(range.pages(), GalleryPageRange.parse(range.toString(), 30).pages());
     }
     @Test public void malformedAndOutOfBoundsRangesAreRejected() {
-        for (String value : new String[]{"", " ", "0", "-", "5-2", "31", "1,", "1,,2", "1-31",
+        for (String value : new String[]{"", " ", "0", "-", "5-2", "31", ",", "1-31", "1--3", "1-,-", "25--2",
                 "31-", "1.5", "1-2-3", "a", "999999999999999999", "+1"}) {
             assertThrows(value, IllegalArgumentException.class, () -> GalleryPageRange.parse(value, 30));
         }
         assertThrows(IllegalArgumentException.class, () -> GalleryPageRange.parse("1", 0));
+    }
+    @Test public void usualSeparatorsDashesAndFullWidthInputAreAccepted() {
+        for (String value : new String[]{"1,3,6-10", "1，3，6－10，", "1、3、6～10", "１ ３ ６—１０", "1;3；6~10",
+                "1 3 6 - 10", "1,,3,6-10,", "\u30001\n3\n6–10"}) {
+            assertEquals(value, "1,3,6-10", GalleryPageRange.parse(value, 30).toString());
+        }
+        assertEquals("1-5,25-30", GalleryPageRange.parse("-5 25-", 30).toString());
+    }
+    @Test public void complementAndListLabelDescribeTheRange() {
+        assertEquals("4-9,21-30", GalleryPageRange.parse("1-3,10-20", 30).complement().toString());
+        assertNull(GalleryPageRange.all(30).complement());
+        assertEquals("1-3,10", GalleryPageRange.parse("1-3,10", 30).toShortString());
+        assertEquals("1-3,10,…", GalleryPageRange.parse("1-3,10,20-25,28", 30).toShortString());
     }
     @Test public void rangesCombineAndCountTheirDifferences() {
         GalleryPageRange first = GalleryPageRange.parse("1-20", 30), second = GalleryPageRange.parse("15-25", 30);

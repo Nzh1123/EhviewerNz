@@ -22,4 +22,8 @@
     <string name="range_download_keep_message">保留：%1$s\n移除：%2$d 頁\n\n被移除頁面已下載的圖片及其翻譯、超解析度結果會被刪除，再次閱讀需要重新下載。</string>
     <string name="range_download_keep_new">同時下載新增的 %1$d 頁。</string>
     <string name="range_download_keep_action">移除 %1$d 頁</string>
+    <string name="range_download_option_all">全部頁面</string>
+    <string name="range_download_option_remaining">剩餘 %1$d 頁</string>
+    <string name="range_download_option_from">第 %1$d 頁起</string>
+    <string name="range_download_option_selected">已選頁面</string>
 </resources>

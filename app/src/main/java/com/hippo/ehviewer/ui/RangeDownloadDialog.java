@@ -3,6 +3,8 @@ package com.hippo.ehviewer.ui;
 import android.content.Context;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.LayoutInflater;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -10,11 +12,13 @@ import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.AppCompatEditText;
+import com.google.android.material.chip.ChipGroup;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.download.GalleryDownloadRangeStore;
 import com.hippo.ehviewer.download.GalleryPageRange;
+import com.hippo.ehviewer.spider.SpiderQueen;
 import java.util.function.Consumer;
 
 /** Adds pages to a gallery's download. Removing pages is a separate, confirmed action. */
@@ -43,7 +47,8 @@ public final class RangeDownloadDialog {
     public static void show(Context context, GalleryInfo gallery, DownloadManager manager) {
         GalleryDownloadRangeStore.get(context);
         GalleryDownloadRangeStore.Entry existing = GalleryDownloadRangeStore.peek(gallery.gid);
-        int total = gallery.pages > 0 ? gallery.pages : existing != null ? existing.range().totalPages : 0;
+        int total = gallery.pages > 0 ? gallery.pages : existing != null ? existing.range().totalPages
+                : SpiderQueen.peekPageCount(gallery.gid);
         if (total <= 0) {
             Toast.makeText(context, R.string.range_download_missing_pages, Toast.LENGTH_SHORT).show();
             return;
@@ -71,6 +76,10 @@ public final class RangeDownloadDialog {
         input.setSingleLine(true);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         content.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        ChipGroup options = new ChipGroup(themed);
+        options.setChipSpacingHorizontal(padding / 3);
+        addOptions(options);
+        content.addView(options, new LinearLayout.LayoutParams(-1, -2));
         preview = new TextView(themed);
         preview.setTextAppearance(androidx.appcompat.R.style.TextAppearance_AppCompat_Small);
         preview.setPadding(0, padding / 2, 0, padding / 2);
@@ -90,6 +99,36 @@ public final class RangeDownloadDialog {
             update();
         });
         dialog.show();
+    }
+
+    private void addOptions(ViewGroup options) {
+        GalleryPageRange remaining = current != null ? current.complement() : GalleryPageRange.all(total);
+        if (remaining != null) addOption(options, current == null ? context.getString(R.string.range_download_option_all)
+                : context.getString(R.string.range_download_option_remaining, remaining.size()), remaining.toString());
+        int reading = readingPage();
+        if (reading > 0 && reading < total) addOption(options,
+                context.getString(R.string.range_download_option_from, reading + 1), (reading + 1) + "-" + total);
+        // A starting point for keeping only a part of them.
+        if (current != null && !current.isFull()) addOption(options,
+                context.getString(R.string.range_download_option_selected), current.toString());
+    }
+
+    private void addOption(ViewGroup options, String label, String value) {
+        TextView option = (TextView) LayoutInflater.from(options.getContext())
+                .inflate(R.layout.item_range_download_option, options, false);
+        option.setText(label);
+        option.setOnClickListener(view -> {
+            input.setText(value);
+            input.setSelection(input.length());
+        });
+        options.addView(option);
+    }
+
+    private int readingPage() {
+        GalleryDownloadRangeStore.Entry entry = GalleryDownloadRangeStore.peek(gallery.gid);
+        if (entry != null && entry.readingPage() > 0) return entry.readingPage();
+        Integer page = SpiderQueen.peekStartPage(gallery.gid);
+        return page != null ? page : 0;
     }
 
     private void update() {

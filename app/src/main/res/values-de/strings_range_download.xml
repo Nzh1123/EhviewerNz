@@ -22,4 +22,8 @@
     <string name="range_download_keep_message">Behalten: %1$s\nZu entfernende Seiten: %2$d\n\nHeruntergeladene Bilder der entfernten Seiten sowie ihre Übersetzungs- und Super-Resolution-Ergebnisse werden gelöscht. Um sie wieder zu lesen, müssen sie erneut heruntergeladen werden.</string>
     <string name="range_download_keep_new">Neu herunterzuladende Seiten: %1$d</string>
     <string name="range_download_keep_action">Entfernen (%1$d)</string>
+    <string name="range_download_option_all">Alle Seiten</string>
+    <string name="range_download_option_remaining">Übrige (%1$d)</string>
+    <string name="range_download_option_from">Ab Seite %1$d</string>
+    <string name="range_download_option_selected">Ausgewählte Seiten</string>
 </resources>

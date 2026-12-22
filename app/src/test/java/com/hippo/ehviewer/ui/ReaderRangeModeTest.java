@@ -239,6 +239,35 @@ public class ReaderRangeModeTest {
         download.performClick();
         assertFalse(changed); assertEquals("8-10", added.toString()); assertFalse(dialog.isShowing());
     }
+    private static View option(View view, String text) {
+        if (view instanceof com.google.android.material.button.MaterialButton button && button.getText().toString().equals(text))
+            return view;
+        if (view instanceof ViewGroup group) for (int i = 0; i < group.getChildCount(); i++) {
+            View found = option(group.getChildAt(i), text); if (found != null) return found;
+        }
+        return null;
+    }
+    @Test public void quickOptionsFillTheInput() {
+        TestReader reader = reader(false);
+        store.saveReadingPage(info.gid, 19);
+        AlertDialog dialog = rangeDialog(reader);
+        View content = dialog.getWindow().getDecorView();
+        EditText input = findInput(content);
+        option(content, "剩余 27 页").performClick();
+        assertEquals("1-9,11-19,21-29", input.getText().toString());
+        assertTrue(shows(content, "完成后即为完整画廊"));
+        option(content, "第 20 页起").performClick();
+        assertEquals("20-30", input.getText().toString());
+        assertEquals("下载 9 页", dialog.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+        option(content, "已选页").performClick();
+        assertEquals("10,20,30", input.getText().toString());
+        dialog.dismiss();
+        store.remove(info.gid); downloaded = false;
+        content = rangeDialog(reader).getWindow().getDecorView();
+        option(content, "全部页").performClick();
+        assertEquals("1-30", findInput(content).getText().toString());
+        assertNull(option(content, "已选页"));
+    }
     @Test public void removingPagesNeedsASeparateConfirmation() {
         AlertDialog dialog = rangeDialog(reader(false));
         EditText input = findInput(dialog.getWindow().getDecorView());

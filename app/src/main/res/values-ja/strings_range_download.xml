@@ -22,4 +22,8 @@
     <string name="range_download_keep_message">残すページ：%1$s\n削除するページ数：%2$d\n\n削除するページのダウンロード済み画像と、その翻訳・超解像の結果が削除されます。再び読むには再ダウンロードが必要です。</string>
     <string name="range_download_keep_new">新たにダウンロードするページ数：%1$d</string>
     <string name="range_download_keep_action">削除 (%1$d)</string>
+    <string name="range_download_option_all">全ページ</string>
+    <string name="range_download_option_remaining">残り (%1$d)</string>
+    <string name="range_download_option_from">%1$d ページ以降</string>
+    <string name="range_download_option_selected">選択済みのページ</string>
 </resources>

@@ -22,4 +22,8 @@
     <string name="range_download_keep_message">유지할 페이지: %1$s\n제거할 페이지 수: %2$d\n\n제거하는 페이지의 다운로드한 이미지와 번역 및 초해상도 결과가 삭제됩니다. 다시 읽으려면 다시 다운로드해야 합니다.</string>
     <string name="range_download_keep_new">새로 다운로드할 페이지 수: %1$d</string>
     <string name="range_download_keep_action">제거 (%1$d)</string>
+    <string name="range_download_option_all">모든 페이지</string>
+    <string name="range_download_option_remaining">나머지 (%1$d)</string>
+    <string name="range_download_option_from">%1$d페이지부터</string>
+    <string name="range_download_option_selected">선택된 페이지</string>
 </resources>

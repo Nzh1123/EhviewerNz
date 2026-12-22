@@ -22,4 +22,8 @@
     <string name="range_download_keep_message">Páginas que se conservan: %1$s\nPáginas que se quitan: %2$d\n\nSe eliminarán las imágenes descargadas de las páginas quitadas y sus resultados de traducción y superresolución. Para volver a leerlas habrá que descargarlas de nuevo.</string>
     <string name="range_download_keep_new">Páginas que se descargarán: %1$d</string>
     <string name="range_download_keep_action">Quitar (%1$d)</string>
+    <string name="range_download_option_all">Todas las páginas</string>
+    <string name="range_download_option_remaining">Restantes (%1$d)</string>
+    <string name="range_download_option_from">Desde la página %1$d</string>
+    <string name="range_download_option_selected">Páginas seleccionadas</string>
 </resources>

@@ -22,4 +22,8 @@
     <string name="range_download_keep_message">หน้าที่เก็บไว้: %1$s\nจำนวนหน้าที่จะลบ: %2$d\n\nภาพที่ดาวน์โหลดแล้วของหน้าที่ลบ รวมถึงผลการแปลและการเพิ่มความละเอียดจะถูกลบ หากต้องการอ่านอีกครั้งต้องดาวน์โหลดใหม่</string>
     <string name="range_download_keep_new">จำนวนหน้าที่จะดาวน์โหลดเพิ่ม: %1$d</string>
     <string name="range_download_keep_action">ลบ (%1$d)</string>
+    <string name="range_download_option_all">ทุกหน้า</string>
+    <string name="range_download_option_remaining">ที่เหลือ (%1$d)</string>
+    <string name="range_download_option_from">ตั้งแต่หน้า %1$d</string>
+    <string name="range_download_option_selected">หน้าที่เลือกแล้ว</string>
 </resources>
