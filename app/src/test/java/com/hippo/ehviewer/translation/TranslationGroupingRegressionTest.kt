@@ -65,6 +65,20 @@ class TranslationGroupingRegressionTest {
         } finally { page.recycle() }
     }
 
+    @Test fun verticalDialogueIsPreparedInReadingOrderNotDetectionOrder() = runBlocking {
+        val page = Bitmap.createBitmap(700, 400, Bitmap.Config.ARGB_8888)
+        fun column(x: Float, y: Float, text: String) = TextLine(
+            listOf(Pt(x, y), Pt(x + 20, y), Pt(x + 20, y + 120), Pt(x, y + 120)), 1f)
+            .apply { direction = "v"; this.text = text }
+        try {
+            pipeline(listOf(column(100f, 40f, "answer"), column(600f, 60f, "question")), mask(page)).use { engine ->
+                engine.prepare(page).use { prepared ->
+                    assertEquals(listOf("question", "answer"), prepared.regions.map { it.sourceText })
+                }
+            }
+        } finally { page.recycle() }
+    }
+
     @Test fun connectedWhiteBubblesWithPaleEdgesUseFlatFillWithoutLoadingAot() = runBlocking {
         val page = Bitmap.createBitmap(480, 400, Bitmap.Config.ARGB_8888)
             .apply { eraseColor(0xff404040.toInt()) }

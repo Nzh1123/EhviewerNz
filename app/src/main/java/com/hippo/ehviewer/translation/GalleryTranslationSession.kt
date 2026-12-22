@@ -8,6 +8,7 @@ import android.widget.Toast
 import com.hippo.ehviewer.AppLanguage
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.client.EhConfig
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.gallery.GalleryProvider2
 import com.hippo.ehviewer.gallery.GalleryProcessingProgress
@@ -514,6 +515,8 @@ internal class GalleryTranslationSession(
                                         },
                                         retainNativeModels = ::retainNativeModels,
                                         resolvedOptions = { resolvedOptions(options) },
+                                        // Translated releases keep the panel order of the Japanese original.
+                                        rightToLeftGallery = galleryInfo?.category in setOf(EhConfig.DOUJINSHI, EhConfig.MANGA),
                                         onRecognized = if (options.source == TranslationLanguages.AUTO_SOURCE) { lines ->
                                             identifySourceLanguage(options, lines.map { it.text },
                                                 checkNotNull(currentCoroutineContext()[TranslationPageRequest]), epoch)

@@ -58,6 +58,8 @@ class ResumablePipeline(
     private val sourceSeparator: String = "",
     private val sourceSeparatorProvider: () -> String = { sourceSeparator },
     private val translationIdentityProvider: () -> String? = { translationIdentity },
+    /** Bubble order of pages with horizontal text. Vertical pages always read right to left. */
+    private val rightToLeft: () -> Boolean = { false },
 ) : TranslationEngine {
     private class Metrics(val prepared: PreparedPage, reused: Boolean) {
         val start = System.nanoTime()
@@ -81,8 +83,8 @@ class ResumablePipeline(
             checkRelevant()
             val ocrStart = System.nanoTime()
             if (detected.lines.isNotEmpty()) recognize(page, detected.lines)
-            val regions = Grouping.group(detected.lines, sourceSeparatorProvider())
-                .filter { region -> region.lines.all { it.text.isNotBlank() } }
+            val regions = ReadingOrder.sort(Grouping.group(detected.lines, sourceSeparatorProvider())
+                .filter { region -> region.lines.all { it.text.isNotBlank() } }, rightToLeft())
             val ocrMs = elapsed(ocrStart)
             onProgress(TranslationStage.OCR, 1f)
             return PreparedPage(detected.textMask, regions, detected.lines.size, detectMs, ocrMs)

@@ -15,7 +15,8 @@ object TranslationEngineFactory {
                translator: Translator, beforeImageStage: () -> Unit = {},
                retainNativeModels: () -> Boolean = { false },
                onRecognized: suspend (List<TextLine>) -> Unit = {},
-               resolvedOptions: () -> TranslationOptions = { options }): ResumablePipeline {
+               resolvedOptions: () -> TranslationOptions = { options },
+               rightToLeftGallery: Boolean = false): ResumablePipeline {
         val configured = options.engineConfig()
         // API pages may overlap network requests, but OCR must leave CPU for the reader.
         val config = configured.copy(ocr = configured.ocr.copy(concurrency = configured.ocr.concurrency.coerceIn(1, 4)))
@@ -23,6 +24,7 @@ object TranslationEngineFactory {
         val alphabet by lazy { context.assets.open("models/alphabet-all-v5.txt").bufferedReader().use { it.readLines() } }
         val batchSize = translationBatchSize(options)
         val sourceSeparator = TranslationLanguages.lineSeparator(options.source)
+        val rightToLeft = { rightToLeftGallery || resolvedOptions().source == "ja" }
         suspend fun pageRelevanceCheck(): () -> Unit {
             val coroutine = currentCoroutineContext()
             return {
@@ -77,6 +79,7 @@ object TranslationEngineFactory {
                 sourceSeparator = sourceSeparator,
                 sourceSeparatorProvider = { TranslationLanguages.lineSeparator(resolvedOptions().source) },
                 translationIdentityProvider = { resolvedOptions().cacheIdentity() },
+                rightToLeft = rightToLeft,
             )
         }
         val detector = Detector(models.detectorNcnn, config.detector, models.imageFiles(models.detectorNcnn))
@@ -92,7 +95,7 @@ object TranslationEngineFactory {
                 translationIdentity = options.cacheIdentity(), translationBatchSize = batchSize,
                 sourceSeparator = sourceSeparator,
                 sourceSeparatorProvider = { TranslationLanguages.lineSeparator(resolvedOptions().source) },
-                translationIdentityProvider = { resolvedOptions().cacheIdentity() })
+                translationIdentityProvider = { resolvedOptions().cacheIdentity() }, rightToLeft = rightToLeft)
         } catch (error: Throwable) {
             ocr?.close()
             detector.close()
