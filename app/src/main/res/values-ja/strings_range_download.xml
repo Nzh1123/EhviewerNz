@@ -5,7 +5,6 @@
     <string name="range_download_badge">範囲</string>
     <string name="range_download_full">ギャラリー全体をダウンロード</string>
     <string name="range_read_downloaded">ダウンロード済みの範囲のみ読む</string>
-    <string name="range_download_input_hint">例：1,2,6-10,25-</string>
     <string name="range_download_invalid">1～%1$d の有効なページ番号を入力してください。</string>
     <string name="range_download_busy">ギャラリーを変更または更新しています。完了後に再試行してください。</string>
     <string name="range_download_missing_pages">ギャラリーのページ数をまだ読み込んでいません。少し待って再試行してください。</string>
@@ -28,6 +27,9 @@
     <string name="range_download_change_add">%1$d ページ追加、計 %2$d ページ。</string>
     <string name="range_download_change_remove">%1$d ページ削除、計 %2$d ページ。</string>
     <string name="range_download_change_both">%1$d ページ削除、%2$d ページ追加、計 %3$d ページ。</string>
+    <string name="range_download_kept">%1$s ページ：ダウンロード済み</string>
+    <string name="range_download_added">%1$s ページ：追加</string>
+    <string name="range_download_removed">%1$s ページ：削除</string>
     <string name="range_download_reset">リセット</string>
     <string name="range_download_remove_message">ダウンロード済みの %1$d ページを、翻訳・超解像の結果も含めて削除しますか？</string>
     <string name="range_download_remove_action">削除</string>

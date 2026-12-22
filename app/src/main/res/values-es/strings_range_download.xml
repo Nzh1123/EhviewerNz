@@ -5,7 +5,6 @@
     <string name="range_download_badge">Intervalo</string>
     <string name="range_download_full">Descargar galería completa</string>
     <string name="range_read_downloaded">Leer solo el intervalo descargado</string>
-    <string name="range_download_input_hint">Por ejemplo: 1,2,6-10,25-</string>
     <string name="range_download_invalid">Introduce números de página válidos del 1 al %1$d.</string>
     <string name="range_download_busy">La galería se está modificando o actualizando. Reinténtalo cuando termine.</string>
     <string name="range_download_missing_pages">Aún no se ha cargado el número de páginas de la galería. Reinténtalo en unos instantes.</string>
@@ -28,6 +27,9 @@
     <string name="range_download_change_add">%1$d añadidas, total %2$d.</string>
     <string name="range_download_change_remove">%1$d eliminadas, total %2$d.</string>
     <string name="range_download_change_both">%1$d eliminadas, %2$d añadidas, total %3$d.</string>
+    <string name="range_download_kept">Página %1$s: descargada</string>
+    <string name="range_download_added">Página %1$s: se añadirá</string>
+    <string name="range_download_removed">Página %1$s: se eliminará</string>
     <string name="range_download_reset">Restablecer</string>
     <string name="range_download_remove_message">¿Eliminar %1$d páginas descargadas, junto con sus imágenes traducidas y ampliadas?</string>
     <string name="range_download_remove_action">Eliminar</string>

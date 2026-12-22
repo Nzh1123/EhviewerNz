@@ -5,7 +5,6 @@
     <string name="range_download_badge">Bereich</string>
     <string name="range_download_full">Gesamte Galerie herunterladen</string>
     <string name="range_read_downloaded">Nur heruntergeladenen Bereich lesen</string>
-    <string name="range_download_input_hint">Zum Beispiel: 1,2,6-10,25-</string>
     <string name="range_download_invalid">Gültige Seitenzahlen von 1 bis %1$d eingeben.</string>
     <string name="range_download_busy">Die Galerie wird gerade geändert oder aktualisiert. Danach erneut versuchen.</string>
     <string name="range_download_missing_pages">Die Seitenzahl der Galerie wurde noch nicht geladen. Bitte gleich erneut versuchen.</string>
@@ -28,6 +27,9 @@
     <string name="range_download_change_add">%1$d neu, gesamt %2$d.</string>
     <string name="range_download_change_remove">%1$d gelöscht, gesamt %2$d.</string>
     <string name="range_download_change_both">%1$d gelöscht, %2$d neu, gesamt %3$d.</string>
+    <string name="range_download_kept">Seite %1$s: heruntergeladen</string>
+    <string name="range_download_added">Seite %1$s: wird hinzugefügt</string>
+    <string name="range_download_removed">Seite %1$s: wird gelöscht</string>
     <string name="range_download_reset">Zurücksetzen</string>
     <string name="range_download_remove_message">%1$d heruntergeladene Seiten samt übersetzten und hochskalierten Bildern löschen?</string>
     <string name="range_download_remove_action">Löschen</string>

@@ -5,7 +5,7 @@
     <string name="range_download_badge">Range</string>
     <string name="range_download_full">Download full gallery</string>
     <string name="range_read_downloaded">Read downloaded range only</string>
-    <string name="range_download_input_hint">For example: 1,2,6-10,25-</string>
+    <string name="range_download_input_hint" translatable="false">1,2,6-10,25-</string>
     <string name="range_download_invalid">Enter valid page numbers from 1 to %1$d.</string>
     <string name="range_download_busy">The gallery is being modified or updated. Try again when it finishes.</string>
     <string name="range_download_missing_pages">Gallery page count has not loaded yet. Try again shortly.</string>
@@ -28,6 +28,9 @@
     <string name="range_download_change_add">Add %1$d, total %2$d.</string>
     <string name="range_download_change_remove">Delete %1$d, total %2$d.</string>
     <string name="range_download_change_both">Delete %1$d, add %2$d, total %3$d.</string>
+    <string name="range_download_kept">Page %1$s: downloaded</string>
+    <string name="range_download_added">Page %1$s: to be added</string>
+    <string name="range_download_removed">Page %1$s: to be deleted</string>
     <string name="range_download_reset">Reset</string>
     <string name="range_download_remove_message">Delete %1$d downloaded pages, including their translated and upscaled images?</string>
     <string name="range_download_remove_action">Delete</string>

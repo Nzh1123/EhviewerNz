@@ -41,6 +41,18 @@ public class GalleryPageRangeTest {
         assertTrue(first.union(GalleryPageRange.parse("21-", 30)).isFull());
         assertEquals("1-30", GalleryPageRange.all(30).toString());
     }
+    @Test public void changesSplitBothRangesWhereTheyDiffer() {
+        GalleryPageRange from = GalleryPageRange.parse("1-12,20-25", 30), to = GalleryPageRange.parse("1-10,20-30", 30);
+        assertEquals("KEPT 1-10,REMOVED 11-12,KEPT 20-25,ADDED 26-30", changes(from, to));
+        assertEquals("ADDED 1-10,ADDED 20-30", changes(null, to));
+        assertEquals("REMOVED 1-12,REMOVED 20-25", changes(from, null));
+        assertEquals("REMOVED 3,ADDED 4", changes(GalleryPageRange.parse("3", 30), GalleryPageRange.parse("4", 30)));
+        assertEquals("", changes(null, null));
+    }
+    private static String changes(GalleryPageRange from, GalleryPageRange to) {
+        return GalleryPageRange.changes(from, to).stream().map(part -> part.change() + " " + part)
+                .collect(java.util.stream.Collectors.joining(","));
+    }
     @Test public void sourceMappingUsesExactImmediateNextThenPreviousWithFirstPageFallback() {
         int[] pages = {9, 10, 19, 29};
         assertEquals(0, GalleryPageRange.positionForSourcePage(9, pages));

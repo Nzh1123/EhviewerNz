@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
@@ -8,12 +9,35 @@
     android:paddingTop="8dp"
     android:paddingEnd="12dp">
 
+    <!-- Longer translations take a second, smaller line next to the buttons. -->
     <TextView
         style="?android:attr/windowTitleStyle"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
+        android:layout_marginEnd="8dp"
         android:layout_weight="1"
+        android:autoSizeMaxTextSize="20sp"
+        android:autoSizeMinTextSize="12sp"
+        android:autoSizeTextType="uniform"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:maxLines="2"
+        android:scrollHorizontally="false"
         android:text="@string/range_download" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/range_download_from"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:minHeight="48dp"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp"
+        android:visibility="gone"
+        app:icon="@drawable/v_book_open_x16"
+        app:iconPadding="6dp"
+        app:iconSize="18dp" />
 
     <ImageButton
         android:id="@+id/range_download_reset"

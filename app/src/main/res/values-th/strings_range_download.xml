@@ -5,7 +5,6 @@
     <string name="range_download_badge">ช่วงหน้า</string>
     <string name="range_download_full">ดาวน์โหลดทั้งแกลเลอรี</string>
     <string name="range_read_downloaded">อ่านเฉพาะช่วงที่ดาวน์โหลด</string>
-    <string name="range_download_input_hint">ตัวอย่าง: 1,2,6-10,25-</string>
     <string name="range_download_invalid">ป้อนหมายเลขหน้าที่ถูกต้องตั้งแต่ 1 ถึง %1$d</string>
     <string name="range_download_busy">กำลังแก้ไขหรืออัปเดตแกลเลอรี โปรดลองใหม่เมื่อเสร็จสิ้น</string>
     <string name="range_download_missing_pages">ยังไม่ได้โหลดจำนวนหน้าของแกลเลอรี โปรดลองใหม่สักครู่</string>
@@ -28,6 +27,9 @@
     <string name="range_download_change_add">เพิ่ม %1$d หน้า รวม %2$d หน้า</string>
     <string name="range_download_change_remove">ลบ %1$d หน้า รวม %2$d หน้า</string>
     <string name="range_download_change_both">ลบ %1$d หน้า เพิ่ม %2$d หน้า รวม %3$d หน้า</string>
+    <string name="range_download_kept">หน้า %1$s: ดาวน์โหลดแล้ว</string>
+    <string name="range_download_added">หน้า %1$s: จะเพิ่ม</string>
+    <string name="range_download_removed">หน้า %1$s: จะลบ</string>
     <string name="range_download_reset">รีเซ็ต</string>
     <string name="range_download_remove_message">ลบ %1$d หน้าที่ดาวน์โหลดไว้ รวมถึงภาพที่แปลและขยายแล้วหรือไม่</string>
     <string name="range_download_remove_action">ลบ</string>

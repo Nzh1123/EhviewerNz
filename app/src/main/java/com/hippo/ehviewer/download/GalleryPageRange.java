@@ -95,20 +95,30 @@ public final class GalleryPageRange {
         return missing.cardinality();
     }
 
-    /** Contiguous pages which are either all in another range or all outside it. */
-    public record Part(int first, int last, boolean shared) {
-        @Override public String toString() { return first == last ? "" + (first + 1) : (first + 1) + "-" + (last + 1); }
+    /** What an edit of a range does to a page. */
+    public enum Change { KEPT, ADDED, REMOVED }
+
+    /** Contiguous pages which an edit changes alike. */
+    public record Part(int first, int last, Change change) {
+        @Override public String toString() { return label(first, last); }
     }
 
-    /** This range in page order, split wherever the other one begins or ends. */
-    public List<Part> partsAgainst(GalleryPageRange other) {
+    /** Pages "first" to "last", both zero-based, as they are entered. */
+    public static String label(int first, int last) {
+        return first == last ? "" + (first + 1) : (first + 1) + "-" + (last + 1);
+    }
+
+    /** The pages of either range in order, split wherever the edit changes them differently. A null range is empty. */
+    public static List<Part> changes(GalleryPageRange from, GalleryPageRange to) {
+        BitSet before = from != null ? from.bits() : new BitSet(), after = to != null ? to.bits() : new BitSet();
+        BitSet either = (BitSet) before.clone();
+        either.or(after);
         List<Part> result = new ArrayList<>();
-        for (int i = 0; i < pages.length; i++) {
-            int first = pages[i], last = first;
-            boolean shared = other != null && other.contains(first);
-            while (i + 1 < pages.length && pages[i + 1] == last + 1
-                    && shared == (other != null && other.contains(last + 1))) last = pages[++i];
-            result.add(new Part(first, last, shared));
+        for (int first = either.nextSetBit(0), next; first >= 0; first = either.nextSetBit(next)) {
+            boolean old = before.get(first), kept = after.get(first);
+            next = first + 1;
+            while (either.get(next) && before.get(next) == old && after.get(next) == kept) next++;
+            result.add(new Part(first, next - 1, !old ? Change.ADDED : kept ? Change.KEPT : Change.REMOVED));
         }
         return result;
     }

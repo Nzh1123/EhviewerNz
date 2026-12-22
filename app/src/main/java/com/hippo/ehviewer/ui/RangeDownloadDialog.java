@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Paint;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -8,21 +9,25 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.widget.AppCompatEditText;
 import androidx.appcompat.widget.TooltipCompat;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
 import com.google.android.material.chip.ChipGroup;
+import com.hippo.android.resource.AttrResources;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.download.GalleryDownloadRangeStore;
 import com.hippo.ehviewer.download.GalleryPageRange;
 import com.hippo.ehviewer.spider.SpiderQueen;
+import com.hippo.ehviewer.widget.PageRangeBar;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -36,11 +41,13 @@ public final class RangeDownloadDialog {
     @Nullable private final GalleryPageRange current;
     @Nullable private final Runnable onSubmitted;
     private AlertDialog dialog;
-    private AppCompatEditText input;
+    private PageRangeBar bar;
+    private EditText input;
     private View reset;
-    /** The entered pages, one bubble per contiguous part, with downloaded and new ones apart. */
+    /** The entered pages and the ones to be deleted, one bubble per part which is changed alike. */
     private ChipGroup bubbles;
-    private TextView preview;
+    private View stats;
+    private TextView added, removed, invalid, totals;
     /** Pages of the present input, or null while it is empty or invalid. */
     @Nullable private GalleryPageRange pages;
 
@@ -81,39 +88,36 @@ public final class RangeDownloadDialog {
         reset = title.findViewById(R.id.range_download_reset);
         TooltipCompat.setTooltipText(reset, reset.getContentDescription());
         reset.setOnClickListener(view -> enter(current));
-        int padding = Math.round(24 * themed.getResources().getDisplayMetrics().density);
-        LinearLayout content = new LinearLayout(themed);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(padding, 0, padding, 0);
-        TextView summary = new TextView(themed);
-        summary.setTextAppearance(androidx.appcompat.R.style.TextAppearance_AppCompat_Small);
-        summary.setText(themed.getString(R.string.range_download_summary, total));
-        content.addView(summary, new LinearLayout.LayoutParams(-1, -2));
-        input = new AppCompatEditText(themed);
-        input.setHint(R.string.range_download_input_hint);
-        input.setSingleLine(true);
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        content.addView(input, new LinearLayout.LayoutParams(-1, -2));
+        ViewGroup content = (ViewGroup) LayoutInflater.from(themed).inflate(R.layout.dialog_range_download, null);
+        input = content.findViewById(R.id.range_download_input);
+        stats = content.findViewById(R.id.range_download_stats);
+        added = content.findViewById(R.id.range_download_added);
+        removed = content.findViewById(R.id.range_download_removed);
+        invalid = content.findViewById(R.id.range_download_invalid);
+        invalid.setText(GalleryPageRange.label(0, total - 1));
+        totals = content.findViewById(R.id.range_download_total);
+        int spacing = Math.round(4 * themed.getResources().getDisplayMetrics().density);
         bubbles = new ChipGroup(themed);
-        bubbles.setChipSpacing(padding / 4);
-        bubbles.setPadding(0, padding / 6, 0, padding / 6);
+        bubbles.setChipSpacing(spacing * 3 / 2);
+        bubbles.setPadding(0, spacing, 0, spacing);
         // Many scattered pages must not push the buttons off the screen.
-        int maxHeight = padding * 5;
+        int maxHeight = spacing * 30;
         NestedScrollView bubbleScroll = new NestedScrollView(themed) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
             }
         };
         bubbleScroll.addView(bubbles, new ViewGroup.LayoutParams(-1, -2));
-        content.addView(bubbleScroll, new LinearLayout.LayoutParams(-1, -2));
-        ChipGroup options = new ChipGroup(themed);
-        options.setChipSpacingHorizontal(padding / 3);
-        addOptions(options);
-        if (options.getChildCount() > 0) content.addView(options, new LinearLayout.LayoutParams(-1, -2));
-        preview = new TextView(themed);
-        preview.setTextAppearance(androidx.appcompat.R.style.TextAppearance_AppCompat_Small);
-        preview.setPadding(0, padding / 2, 0, padding / 2);
-        content.addView(preview, new LinearLayout.LayoutParams(-1, -2));
+        content.addView(bubbleScroll, content.indexOfChild(input) + 1, new LinearLayout.LayoutParams(-1, -2));
+        int reading = readingPage();
+        boolean started = reading > 0 && reading < total;
+        bar = content.findViewById(R.id.range_download_bar);
+        bar.setGallery(total, started ? reading + 1 : 0);
+        if (current == null) showOption(content.findViewById(R.id.range_download_all), 0,
+                context.getString(R.string.range_download_option_all), () -> enter(GalleryPageRange.all(total)));
+        if (started && (current == null || !current.isFull())) showOption(title.findViewById(R.id.range_download_from),
+                reading, context.getString(R.string.range_download_option_from, reading + 1),
+                () -> enter(GalleryPageRange.parse((reading + 1) + "-", total).union(enteredPages())));
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
@@ -121,8 +125,8 @@ public final class RangeDownloadDialog {
         });
         dialog = builder.setCustomTitle(title).setView(content).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, null).create();
-        GalleryPageRange added = GalleryPageRange.parseValidParts(addedPages, total);
-        enter(added != null ? added.union(current) : current);
+        GalleryPageRange further = GalleryPageRange.parseValidParts(addedPages, total);
+        enter(further != null ? further.union(current) : current);
         dialog.setOnShowListener(ignored -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> submit());
             update();
@@ -130,21 +134,13 @@ public final class RangeDownloadDialog {
         dialog.show();
     }
 
-    private void addOptions(ViewGroup options) {
-        if (current == null) addOption(options, context.getString(R.string.range_download_option_all),
-                () -> enter(GalleryPageRange.all(total)));
-        int reading = readingPage();
-        if (reading > 0 && reading < total && (current == null || !current.isFull())) addOption(options,
-                context.getString(R.string.range_download_option_from, reading + 1),
-                () -> enter(GalleryPageRange.parse((reading + 1) + "-", total).union(enteredPages())));
-    }
-
-    private void addOption(ViewGroup options, String label, Runnable action) {
-        TextView option = (TextView) LayoutInflater.from(options.getContext())
-                .inflate(R.layout.item_range_download_option, options, false);
-        option.setText(label);
+    /** Offers all pages from the given, zero-based one on. The button shows them, the description says it in words. */
+    private void showOption(Button option, int first, String description, Runnable action) {
+        option.setText(GalleryPageRange.label(first, total - 1));
+        option.setContentDescription(description);
+        TooltipCompat.setTooltipText(option, description);
         option.setOnClickListener(view -> action.run());
-        options.addView(option);
+        option.setVisibility(View.VISIBLE);
     }
 
     private void enter(@Nullable GalleryPageRange range) {
@@ -171,42 +167,70 @@ public final class RangeDownloadDialog {
         } catch (IllegalArgumentException e) {
             pages = null;
         }
-        showBubbles(enteredPages());
+        boolean malformed = pages == null && !text.trim().isEmpty();
+        List<GalleryPageRange.Part> parts = new ArrayList<>(GalleryPageRange.changes(current, enteredPages()));
+        // Pages are not on their way out just because the input is unfinished.
+        if (pages == null) parts.removeIf(part -> part.change() == GalleryPageRange.Change.REMOVED);
+        bar.setParts(parts);
+        showBubbles(parts);
+        input.setActivated(malformed);
         reset.setEnabled(!text.equals(current != null ? current.toString() : ""));
         reset.setAlpha(reset.isEnabled() ? 1f : 0.38f);
-        int added = pages != null ? pages.countMissingFrom(current) : 0, removed = removedPages();
-        if (pages == null) {
-            preview.setText(text.trim().isEmpty() ? null
-                    : context.getString(R.string.range_download_invalid, total));
-        } else if (removed > 0) {
-            preview.setText(added > 0
-                    ? context.getString(R.string.range_download_change_both, removed, added, pages.size())
-                    : context.getString(R.string.range_download_change_remove, removed, pages.size()));
-        } else {
-            preview.setText(added > 0 ? context.getString(R.string.range_download_change_add, added, pages.size())
-                    : context.getString(R.string.range_download_change_none, pages.size()));
-        }
+        int addedCount = pages != null ? pages.countMissingFrom(current) : 0, removedCount = removedPages();
+        showStats(malformed, addedCount, removedCount);
         Button submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         // The range of a removed download record can be downloaded again as it is.
         if (submit != null) submit.setEnabled(pages != null
-                && (added > 0 || removed > 0 || !manager.containDownloadInfo(gallery.gid)));
+                && (addedCount > 0 || removedCount > 0 || !manager.containDownloadInfo(gallery.gid)));
     }
 
-    /** Pages which are already part of the download keep their own, underlined bubbles. */
-    private void showBubbles(@Nullable GalleryPageRange range) {
-        List<GalleryPageRange.Part> parts = range != null ? range.partsAgainst(current) : List.of();
+    private void showStats(boolean malformed, int addedCount, int removedCount) {
+        int size = pages != null ? pages.size() : 0;
+        added.setText("+" + addedCount);
+        added.setVisibility(addedCount > 0 ? View.VISIBLE : View.GONE);
+        removed.setText("\u2212" + removedCount);
+        removed.setVisibility(removedCount > 0 ? View.VISIBLE : View.GONE);
+        invalid.setVisibility(malformed ? View.VISIBLE : View.GONE);
+        totals.setText(size + " / " + total);
+        totals.setVisibility(malformed ? View.GONE : View.VISIBLE);
+        String description = context.getString(R.string.range_download_summary, total);
+        if (malformed) description = context.getString(R.string.range_download_invalid, total);
+        else if (pages != null) description = (removedCount > 0 && addedCount > 0
+                ? context.getString(R.string.range_download_change_both, removedCount, addedCount, size)
+                : removedCount > 0 ? context.getString(R.string.range_download_change_remove, removedCount, size)
+                : addedCount > 0 ? context.getString(R.string.range_download_change_add, addedCount, size)
+                : context.getString(R.string.range_download_change_none, size)) + " " + description;
+        stats.setContentDescription(description);
+    }
+
+    private void showBubbles(List<GalleryPageRange.Part> parts) {
         int count = parts.size();
         if (bubbles.getChildCount() > count) bubbles.removeViews(count, bubbles.getChildCount() - count);
         for (int i = 0; i < count; i++) {
             if (i == bubbles.getChildCount()) LayoutInflater.from(bubbles.getContext())
                     .inflate(R.layout.item_range_download_bubble, bubbles);
-            TextView bubble = (TextView) bubbles.getChildAt(i);
-            bubble.setText(parts.get(i).toString());
-            int flags = bubble.getPaintFlags();
-            bubble.setPaintFlags(parts.get(i).shared() ? flags | Paint.UNDERLINE_TEXT_FLAG
-                    : flags & ~Paint.UNDERLINE_TEXT_FLAG);
+            showBubble((TextView) bubbles.getChildAt(i), parts.get(i));
         }
         ((ViewGroup) bubbles.getParent()).setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private static void showBubble(TextView bubble, GalleryPageRange.Part part) {
+        boolean kept = part.change() == GalleryPageRange.Change.KEPT;
+        boolean gone = part.change() == GalleryPageRange.Change.REMOVED;
+        Context context = bubble.getContext();
+        int textColor = AttrResources.getAttrColor(context, android.R.attr.textColorPrimary);
+        int color = kept ? textColor : AttrResources.getAttrColor(context, gone
+                ? androidx.appcompat.R.attr.colorError : androidx.appcompat.R.attr.colorPrimary);
+        bubble.setText(part.toString());
+        bubble.setContentDescription(context.getString(kept ? R.string.range_download_kept
+                : gone ? R.string.range_download_removed : R.string.range_download_added, part));
+        bubble.setTextColor(gone ? color : textColor);
+        bubble.setCompoundDrawablesRelativeWithIntrinsicBounds(kept ? R.drawable.v_check_x16
+                : gone ? R.drawable.v_minus_x16 : R.drawable.v_plus_x16, 0, 0, 0);
+        bubble.setCompoundDrawableTintList(ColorStateList.valueOf(color));
+        bubble.setBackgroundTintList(ColorStateList.valueOf(ColorUtils.setAlphaComponent(color, kept ? 0x1f : 0x33)));
+        int flags = bubble.getPaintFlags();
+        bubble.setPaintFlags(gone ? flags | Paint.STRIKE_THRU_TEXT_FLAG : flags & ~Paint.STRIKE_THRU_TEXT_FLAG);
     }
 
     private int removedPages() { return current != null && pages != null ? current.countMissingFrom(pages) : 0; }

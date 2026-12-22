@@ -5,7 +5,6 @@
     <string name="range_download_badge">Plage</string>
     <string name="range_download_full">Télécharger toute la galerie</string>
     <string name="range_read_downloaded">Lire uniquement la plage téléchargée</string>
-    <string name="range_download_input_hint">Par exemple : 1,2,6-10,25-</string>
     <string name="range_download_invalid">Saisissez des numéros de page valides de 1 à %1$d.</string>
     <string name="range_download_busy">La galerie est en cours de modification ou de mise à jour. Réessayez une fois l’opération terminée.</string>
     <string name="range_download_missing_pages">Le nombre de pages de la galerie n’est pas encore chargé. Réessayez dans un instant.</string>
@@ -28,6 +27,9 @@
     <string name="range_download_change_add">%1$d ajoutées, total %2$d.</string>
     <string name="range_download_change_remove">%1$d supprimées, total %2$d.</string>
     <string name="range_download_change_both">%1$d supprimées, %2$d ajoutées, total %3$d.</string>
+    <string name="range_download_kept">Page %1$s : téléchargée</string>
+    <string name="range_download_added">Page %1$s : à ajouter</string>
+    <string name="range_download_removed">Page %1$s : à supprimer</string>
     <string name="range_download_reset">Réinitialiser</string>
     <string name="range_download_remove_message">Supprimer %1$d pages téléchargées, ainsi que leurs images traduites et agrandies ?</string>
     <string name="range_download_remove_action">Supprimer</string>
