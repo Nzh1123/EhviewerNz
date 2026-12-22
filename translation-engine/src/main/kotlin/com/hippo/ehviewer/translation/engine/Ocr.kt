@@ -5,28 +5,19 @@ import android.graphics.Matrix
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.*
 
 class Ocr @JvmOverloads constructor(modelPath: String, private val alphabet: List<String>, private val cfg: OcrConfig = OcrConfig(),
-          files: NcnnModelFiles = NcnnModelFiles.local(modelPath.replace("_mixed.ncnn.param", ".ncnn.param"))) : PageOcr {
+          files: NcnnModelFiles = NcnnModelFiles.local(modelPath.replace("_mixed.ncnn.param", ".ncnn.param")),
+          private val beforeLine: suspend () -> Unit = {}) : PageOcr {
     private val useMixed = files.mixedParam != null && ImageInference.supportsFp16()
     private val net = ImageModel(if (useMixed) files.copy(param = checkNotNull(files.mixedParam)) else files, 1, useMixed)
     // The same permits apply across pages; page concurrency cannot multiply OCR CPU usage.
-    private val permits = Semaphore(if (cfg.concurrent) cfg.concurrency.coerceIn(1, 4) else 1)
+    private val workers = if (cfg.concurrent) cfg.concurrency.coerceIn(1, 4) else 1
+    private val permits = Semaphore(workers)
 
-    override suspend fun recognize(page: Bitmap, lines: List<TextLine>) = coroutineScope {
-        val next = AtomicInteger()
-        repeat(min(lines.size, if (cfg.concurrent) cfg.concurrency.coerceIn(1, 4) else 1)) {
-            launch(Dispatchers.Default) {
-                while (true) {
-                    ensureActive()
-                    val index = next.getAndIncrement()
-                    if (index >= lines.size) break
-                    permits.withPermit { recognizeLine(page, lines[index]) }
-                }
-            }
-        }
+    override suspend fun recognize(page: Bitmap, lines: List<TextLine>) = withContext(Dispatchers.Default) {
+        recognizeLines(lines, workers, beforeLine) { line -> permits.withPermit { recognizeLine(page, line) } }
     }
 
     private fun recognizeLine(page: Bitmap, line: TextLine) {

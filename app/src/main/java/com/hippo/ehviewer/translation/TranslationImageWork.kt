@@ -48,19 +48,8 @@ internal class TranslationImageWork {
     }
 }
 
-private suspend fun ensureTranslationImageRelevant() {
+/** Also bounds the OCR left after a page is superseded, which checks this before every line. */
+internal suspend fun ensureTranslationImageRelevant() {
     currentCoroutineContext().ensureActive()
     currentCoroutineContext()[TranslationPageRequest]?.ensureRelevant()
-}
-
-/** Bound both CPU concurrency and the amount of OCR left after a page is superseded. */
-internal suspend fun <T> recognizeTranslationBatches(
-    lines: List<T>, concurrency: Int, recognize: suspend (List<T>) -> Unit,
-) {
-    ensureTranslationImageRelevant()
-    for (batch in lines.chunked(concurrency.coerceAtLeast(1))) {
-        ensureTranslationImageRelevant()
-        recognize(batch)
-        ensureTranslationImageRelevant()
-    }
 }

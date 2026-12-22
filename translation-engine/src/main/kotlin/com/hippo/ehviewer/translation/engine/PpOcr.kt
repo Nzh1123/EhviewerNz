@@ -10,7 +10,8 @@ import kotlinx.coroutines.*
 import kotlin.math.*
 
 /** Official PP-OCRv5 recognition graphs: BGR NCHW [-1,1], zero right padding, greedy CTC. */
-class PpOcr(source: ModelFile, private val alphabet: List<String>, private val cfg: OcrConfig = OcrConfig()) : PageOcr {
+class PpOcr(source: ModelFile, private val alphabet: List<String>, private val cfg: OcrConfig = OcrConfig(),
+            private val beforeLine: suspend () -> Unit = {}) : PageOcr {
     constructor(path: String, alphabet: List<String>, cfg: OcrConfig = OcrConfig()) : this(ModelFile.local(path), alphabet, cfg)
     private val environment = OrtEnvironment.getEnvironment()
     // Keep the mapping reachable until session disposal, including runtimes that retain model bytes.
@@ -36,6 +37,7 @@ class PpOcr(source: ModelFile, private val alphabet: List<String>, private val c
     override suspend fun recognize(page: Bitmap, lines: List<TextLine>) = withContext(Dispatchers.Default) {
         for (line in lines) {
             ensureActive()
+            beforeLine()
             recognizeLine(page, line)
         }
     }

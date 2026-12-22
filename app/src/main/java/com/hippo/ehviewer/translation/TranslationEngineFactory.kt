@@ -33,10 +33,12 @@ object TranslationEngineFactory {
             }
         }
         fun recognizer(): PageOcr = LanguageOcr({ resolvedOptions().source }, onRecognized, ppModels::ready) { key ->
-            if (key == "ja") Ocr(models.ocr, alphabet, config.ocr, models.imageFiles(models.ocr)) else {
+            if (key == "ja") Ocr(models.ocr, alphabet, config.ocr, models.imageFiles(models.ocr),
+                ::ensureTranslationImageRelevant) else {
                 ppModels.runtime.prepare()
                 val dictionary = org.json.JSONArray(context.assets.open("ppocr-$key.json").bufferedReader().use { it.readText() })
-                PpOcr(ppModels.source(key), (0 until dictionary.length()).map { dictionary.getString(it) }, config.ocr)
+                PpOcr(ppModels.source(key), (0 until dictionary.length()).map { dictionary.getString(it) }, config.ocr,
+                    ::ensureTranslationImageRelevant)
             }
         }
         if (options.backend == TranslationBackend.NATIVE_LLM) {

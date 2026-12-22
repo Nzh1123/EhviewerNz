@@ -1,5 +1,6 @@
 package com.hippo.ehviewer.translation
 
+import com.hippo.ehviewer.translation.engine.recognizeLines
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,7 +26,24 @@ class TranslationImageWorkTest {
         }
     }
 
-    @Test fun supersededOcrFinishesOnlyItsCurrentBatchBeforeReleasingNativeWork() = runBlocking {
+    @Test fun shortOcrLinesDoNotWaitForALongOne() = runBlocking {
+        val finish = CompletableDeferred<Unit>()
+        val recognized = mutableListOf<Int>()
+        val work = async {
+            recognizeLines((0 until 20).toList(), 4, ::ensureTranslationImageRelevant) { line ->
+                if (line == 0) finish.await()
+                recognized.add(line)
+            }
+        }
+        withTimeout(2000) { while (recognized.size < 19) yield() }
+        assertEquals((1 until 20).toList(), recognized)
+        assertFalse(work.isCompleted)
+        finish.complete(Unit)
+        work.await()
+        assertEquals(20, recognized.size)
+    }
+
+    @Test fun supersededOcrFinishesOnlyItsCurrentLinesBeforeReleasingNativeWork() = runBlocking {
         val request = TranslationPageRequest(0, false)
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
@@ -33,10 +51,13 @@ class TranslationImageWorkTest {
         val work = async(request) {
             runCatching {
                 withContext(NonCancellable) {
-                    recognizeTranslationBatches((0 until 20).toList(), 4) { batch ->
-                        started.complete(Unit)
-                        finish.await()
-                        recognized.addAll(batch)
+                    recognizeLines((0 until 20).toList(), 4, ::ensureTranslationImageRelevant) { line ->
+                        // Native inference ignores cancellation, including that of a sibling line.
+                        withContext(NonCancellable) {
+                            if (line == 3) started.complete(Unit)
+                            finish.await()
+                            recognized.add(line)
+                        }
                     }
                 }
             }.exceptionOrNull()

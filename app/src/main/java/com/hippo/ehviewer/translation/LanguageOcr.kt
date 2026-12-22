@@ -29,7 +29,9 @@ internal class LanguageOcr(
         val firstKey = recognitionKey(initialSource)
         suspend fun run(key: String) {
             val backend = select(key)
-            recognizeTranslationBatches(lines, 4) { backend.recognize(page, it) }
+            ensureTranslationImageRelevant()
+            backend.recognize(page, lines)
+            ensureTranslationImageRelevant()
             lines.forEach { it.text = TranslationOcrText.clean(it.text) }
         }
         run(firstKey)
