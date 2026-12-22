@@ -122,6 +122,65 @@ class RendererLayoutTest {
         }
     }
 
+    /** Render one vertical column of 60 px cells around x=200, y=200. */
+    private fun column(text: String): Bitmap {
+        val region = TextRegion(listOf(TextLine(listOf(Pt(170f, 50f), Pt(230f, 50f), Pt(230f, 350f), Pt(170f, 350f)), 1f)
+            .apply { this.text = "source" }), "v", 0f, 200f, 200f, 60f, 300f).apply { translatedText = text }
+        val page = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        return Renderer.render(page, listOf(region), RenderConfig(fontBorder = false, fontSizeMin = 60, fontSizeMax = 60,
+            fontScale = 1f)).also { page.recycle() }
+    }
+
+    private fun ink(text: String): android.graphics.Rect {
+        val bitmap = column(text)
+        val bounds = android.graphics.Rect(400, 400, 0, 0)
+        for (y in 0 until 400) for (x in 0 until 400) if (Color.red(bitmap.getPixel(x, y)) < 128) {
+            bounds.left = minOf(bounds.left, x); bounds.right = maxOf(bounds.right, x + 1)
+            bounds.top = minOf(bounds.top, y); bounds.bottom = maxOf(bounds.bottom, y + 1)
+        }
+        bitmap.recycle()
+        assertTrue("$text must be drawn", !bounds.isEmpty)
+        return bounds
+    }
+
+    @Test fun verticalStopsMoveToTheUpperRightOfTheirOwnCell() {
+        // Ideographic spaces keep the mark in the middle cell without other ink.
+        for (stop in listOf("，", "。", "、", "．")) {
+            val bounds = ink("\u3000$stop\u3000")
+            assertTrue("$stop $bounds", bounds.exactCenterX() >= 200f && bounds.exactCenterY() <= 200f)
+            assertTrue("$stop leaves its cell: $bounds", android.graphics.Rect(168, 168, 232, 232).contains(bounds))
+        }
+        assertTrue("A full stop must reach the corner", ink("\u3000。\u3000").let {
+            it.exactCenterX() > 208f && it.exactCenterY() < 192f })
+    }
+
+    @Test fun verticalDashesAndEllipsesRunAlongTheCenterOfTheColumn() {
+        for (mark in listOf("—", "…", "～", "〜", "–")) {
+            val bounds = ink("\u3000$mark\u3000")
+            assertTrue("$mark must be vertical: $bounds", bounds.height() > bounds.width())
+            assertEquals("$mark $bounds", 200f, bounds.exactCenterX(), 2f)
+            assertEquals("$mark $bounds", 200f, bounds.exactCenterY(), 2f)
+        }
+    }
+
+    @Test fun uprightVerticalMarksStandInTheCenterOfTheColumn() {
+        for (mark in listOf("！", "？", "：", "；"))
+            assertEquals(mark, 200f, ink("\u3000$mark\u3000").exactCenterX(), 2f)
+    }
+
+    @Test fun verticalBracketsAndQuotesTurnWithTheColumn() {
+        for (mark in listOf("《", "〉", "【", "〔", "（")) {
+            val bounds = ink("\u3000$mark\u3000")
+            assertTrue("$mark must be turned: $bounds", bounds.width() > bounds.height())
+        }
+        val curly = column("“好”‘好’"); val corner = column("『好』「好」")
+        assertTrue("Vertical text uses corner quotes", curly.sameAs(corner))
+        curly.recycle(); corner.recycle()
+        val latin = column("it’s"); val quoted = column("it」s")
+        assertFalse("An apostrophe is not a closing quote", latin.sameAs(quoted))
+        latin.recycle(); quoted.recycle()
+    }
+
     @Test fun compositionResolvesBackgroundColorAfterLayoutPreparation() {
         val regions = listOf(region(20f, "h", 0f, "Hello"))
         val cfg = RenderConfig(fontBorder = false, colorMode = "auto")

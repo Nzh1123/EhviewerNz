@@ -4,7 +4,8 @@ import android.graphics.*
 import kotlin.math.*
 
 object Renderer {
-    internal data class Glyph(val text: String, val x: Float, val y: Float, val scaleX: Float = 1f, val rotation: Float = 0f)
+    internal data class Glyph(val text: String, val x: Float, val y: Float, val scaleX: Float = 1f,
+                              val rotation: Float = 0f, val pivotX: Float = x, val pivotY: Float = y)
     internal class Block(val region: TextRegion, val size: Float, internal val glyphs: List<Glyph>, val face: Typeface)
     class Layout internal constructor(internal val blocks: List<Block>, internal val config: RenderConfig)
 
@@ -12,13 +13,14 @@ object Renderer {
         val face = tf ?: Typeface.DEFAULT
         val measure = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face }
         val blocks = regions.mapNotNull { region ->
-            val text = region.translatedText.ifBlank { region.sourceText }
-            if (text.isBlank() || region.x1 - region.x0 < 8 || region.y1 - region.y0 < 8) return@mapNotNull null
+            val content = region.translatedText.ifBlank { region.sourceText }
+            if (content.isBlank() || region.x1 - region.x0 < 8 || region.y1 - region.y0 < 8) return@mapNotNull null
             val vertical = when (cfg.orientation) {
                 TextOrientation.AUTO -> region.direction == "v"
                 TextOrientation.VERTICAL -> true
                 TextOrientation.HORIZONTAL -> false
             }
+            val text = if (vertical) VerticalPunctuation.normalize(content) else content
             val boxW = if (region.boxW > 0) region.boxW else region.x1 - region.x0
             val boxH = if (region.boxH > 0) region.boxH else region.y1 - region.y0
             // A vertical source block is a narrow stack of columns inside a wider bubble. Horizontal
@@ -49,8 +51,6 @@ object Renderer {
                 else largest(false)) * cfg.fontScale
             measure.textSize = size
             val centerX = (region.x0 + region.x1) / 2; val centerY = (region.y0 + region.y1) / 2
-            val metrics = measure.fontMetrics
-            val baselineOffset = -(metrics.ascent + metrics.descent) / 2
             val glyphs = if (vertical) {
                 val cells = verticalCells(text, cfg.tateChuYoko)
                 val rows = max(1, (height / size).toInt() - 3)
@@ -58,12 +58,12 @@ object Renderer {
                 cells.mapIndexed { index, cell ->
                     val column = index / rows; val row = index % rows
                     val count = min(rows, cells.size - column * rows)
-                    val x = centerX + (columns - 1) * size / 2 - column * size
-                    val y = centerY - (count - 1) * size / 2 + row * size
-                    val rotate = if (cell.length == 1 && cell[0] in "（）()［］[]｛｝{}「」『』ー—…") 90f else 0f
-                    Glyph(cell, x, y + baselineOffset, min(1f, size / measure.measureText(cell).coerceAtLeast(1f)), rotate)
+                    VerticalPunctuation.place(cell, centerX + (columns - 1) * size / 2 - column * size,
+                        centerY - (count - 1) * size / 2 + row * size, size, measure)
                 }
             } else {
+                val metrics = measure.fontMetrics
+                val baselineOffset = -(metrics.ascent + metrics.descent) / 2
                 val rows = wrap(text, measure, width, 3, cfg.keepWords).lines
                 rows.mapIndexed { index, row -> Glyph(row, centerX,
                     centerY + (index - (rows.size - 1) / 2f) * size * 1.15f + baselineOffset) }
@@ -125,7 +125,7 @@ object Renderer {
                 for (glyph in block.glyphs) {
                     val glyphSave = canvas.save()
                     canvas.scale(glyph.scaleX, 1f, glyph.x, glyph.y)
-                    if (glyph.rotation != 0f) canvas.rotate(glyph.rotation, glyph.x, glyph.y + fill.fontMetrics.ascent / 2)
+                    if (glyph.rotation != 0f) canvas.rotate(glyph.rotation, glyph.pivotX, glyph.pivotY)
                     if (layout.config.fontBorder) canvas.drawText(glyph.text, glyph.x, glyph.y, outline)
                     canvas.drawText(glyph.text, glyph.x, glyph.y, fill)
                     canvas.restoreToCount(glyphSave)
