@@ -33,6 +33,7 @@ import com.hippo.ehviewer.gallery.ReadingHistory;
 import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.spider.SpiderQueen;
+import com.hippo.ehviewer.ui.scene.GalleryPreviewsScene;
 import com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailScene;
 import com.hippo.lib.glgallery.GalleryView;
 import com.hippo.scene.Announcer;
@@ -62,7 +63,7 @@ public class RangeDownloadDeviceTest {
     private DownloadInfo info;
     private String phase = "setup";
 
-    @Test(timeout = 240000) public void convertEditReadAndCompleteUsingExistingImagesAndCache() throws Exception {
+    @Test(timeout = 360000) public void convertEditReadAndCompleteUsingExistingImagesAndCache() throws Exception {
         Assume.assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("rangeDownload")));
         manager = EhApplication.getDownloadManager(in.getTargetContext());
         for (DownloadInfo stale : new java.util.ArrayList<>(manager.getAllDownloadInfoList())) {
@@ -161,6 +162,7 @@ public class RangeDownloadDeviceTest {
                         && Integer.valueOf(9).equals(previews.getChildAt(0).findViewById(R.id.image).getTag(R.id.index));
             });
             screenshot("detail-range.png");
+            pickPagesAmongPreviews(testRoot);
             click(main.getString(R.string.range_downloaded));
             click(main.getString(R.string.range_download_full));
             await(() -> completed(36) && !GalleryDownloadRangeStore.isRange(info.gid));
@@ -188,6 +190,8 @@ public class RangeDownloadDeviceTest {
                     .setAction(GalleryActivity.ACTION_EH).putExtra(GalleryActivity.KEY_GALLERY_INFO, info));
             phase = "reopen saved range progress";
             await(() -> rangeAt(2, 19, 4));
+            continuePastTheRange();
+            resumeMissingPage(directory);
             Settings.putSyncDownloadWhileReading(true);
             chooseMode(R.string.gallery_read_full);
             phase = "switch to full reader";
@@ -298,6 +302,115 @@ public class RangeDownloadDeviceTest {
             Settings.putSelectSite(site); Settings.putAskAnalytics(analytics);
             Settings.setGalleryVersionUpdatePromptPending(versionPrompt);
             for (java.util.Map.Entry<String, String> entry : locations.entrySet()) Settings.putString(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private void pickPagesAmongPreviews(File testRoot) throws Exception {
+        phase = "pick pages among the previews";
+        // Stands in for the online previews, which show every page of the gallery.
+        UniFile all = UniFile.fromFile(testRoot).createDirectory("previews");
+        createPagesAndCache(all, info);
+        Bundle args = new Bundle();
+        args.putParcelable(GalleryPreviewsScene.KEY_GALLERY_INFO, info);
+        args.putString(GalleryPreviewsScene.KEY_LOCAL_DIRECTORY, all.getUri().toString());
+        onMain(() -> main.startScene(new Announcer(GalleryPreviewsScene.class).setArgs(args)));
+        await(() -> preview(0) != null);
+        // The detail scene below keeps its own toolbar, so look for the one with the action.
+        onMain(() -> assertTrue(previewToolbar().getMenu().performIdentifierAction(R.id.action_select_pages, 0)));
+        onMain(() -> preview(0).performClick());
+        onMain(() -> preview(4).performLongClick());
+        onMain(() -> assertEquals(main.getString(R.string.range_select_count, 5), previewToolbar().getTitle().toString()));
+        screenshot("previews-selection.png");
+        onMain(() -> assertTrue(previewToolbar().getMenu().performIdentifierAction(R.id.action_download_selected, 0)));
+        editInput("1-5", "1-5");
+        screenshot("previews-dialog.png");
+        click(main.getString(R.string.range_download_action, 5));
+        await(() -> completed(9));
+        assertEquals("1-5,10-11,20,30", GalleryDownloadRangeStore.peek(info.gid).range().toString());
+        onMain(() -> assertEquals(main.getString(R.string.gallery_previews), previewToolbar().getTitle().toString()));
+        onMain(main::onBackPressed);
+        await(() -> main.findViewById(R.id.download) != null && main.findViewById(R.id.download).isShown());
+        SystemClock.sleep(600);
+        all.delete();
+    }
+    private androidx.appcompat.widget.Toolbar previewToolbar() {
+        ArrayDeque<android.view.View> views = new ArrayDeque<>();
+        views.add(main.getWindow().getDecorView());
+        while (!views.isEmpty()) {
+            android.view.View view = views.remove();
+            if (view instanceof androidx.appcompat.widget.Toolbar toolbar
+                    && toolbar.getMenu().findItem(R.id.action_select_pages) != null) return toolbar;
+            if (view instanceof android.view.ViewGroup group)
+                for (int i = 0; i < group.getChildCount(); i++) views.add(group.getChildAt(i));
+        }
+        throw new AssertionError("No preview toolbar");
+    }
+    private android.view.View preview(int page) {
+        ArrayDeque<android.view.View> views = new ArrayDeque<>();
+        views.add(main.getWindow().getDecorView());
+        while (!views.isEmpty()) {
+            android.view.View view = views.remove();
+            if (view instanceof androidx.recyclerview.widget.RecyclerView list && list.isShown()) {
+                androidx.recyclerview.widget.RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(page);
+                if (holder != null && holder.itemView.findViewById(R.id.image) != null) return holder.itemView;
+            }
+            if (view instanceof android.view.ViewGroup group)
+                for (int i = 0; i < group.getChildCount(); i++) views.add(group.getChildAt(i));
+        }
+        return null;
+    }
+    private void continuePastTheRange() throws Exception {
+        phase = "read past the end of the range";
+        onMain(() -> ((GalleryView) field(reader, "mGalleryView")).setCurrentPage(3));
+        await(() -> rangeAt(3, 29, 4));
+        SystemClock.sleep(600);
+        int width = reader.getWindow().getDecorView().getWidth(), y = reader.getWindow().getDecorView().getHeight() / 2;
+        drag(width * 4 / 5, width / 5, y);
+        await(() -> reader.findViewById(com.google.android.material.R.id.snackbar_action) != null);
+        screenshot("range-end-prompt.png");
+        click(reader.getString(R.string.range_end_action));
+        in.waitForIdleSync();
+        SystemClock.sleep(400);
+        screenshot("range-end-choices.png");
+        click(reader.getString(R.string.range_download_following));
+        SystemClock.sleep(400);
+        editInput("31-36", "31-36");
+        screenshot("range-end-dialog.png");
+        click(reader.getString(android.R.string.cancel));
+        onMain(() -> ((GalleryView) field(reader, "mGalleryView")).setCurrentPage(2));
+        await(() -> rangeAt(2, 19, 4));
+    }
+    private void resumeMissingPage(UniFile directory) throws Exception {
+        phase = "missing page without a running download";
+        onMain(reader::finish);
+        in.waitForIdleSync();
+        assertTrue(SpiderDen.findImageFile(directory, 9).delete());
+        reader = open(GalleryActivity.class, new Intent(in.getTargetContext(), GalleryActivity.class)
+                .setAction(GalleryActivity.ACTION_EH).putExtra(GalleryActivity.KEY_GALLERY_INFO, info)
+                .putExtra(GalleryActivity.KEY_PAGE, 9)
+                .putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.PREVIEW));
+        await(() -> rangeAt(0, 9, 4));
+        SystemClock.sleep(1500);
+        screenshot("missing-page.png");
+        onMain(() -> reader.onTapErrorText(0));
+        SystemClock.sleep(400);
+        screenshot("missing-page-choices.png");
+        click(reader.getString(R.string.range_resume_download));
+        await(() -> SpiderDen.findImageFile(directory, 9) != null && completed(4));
+        SystemClock.sleep(1000);
+        screenshot("missing-page-resumed.png");
+        onMain(() -> ((GalleryView) field(reader, "mGalleryView")).setCurrentPage(2));
+        await(() -> rangeAt(2, 19, 4));
+    }
+    private void drag(int from, int to, int y) {
+        long down = SystemClock.uptimeMillis();
+        for (int step = 0; step <= 12; step++) {
+            int action = step == 0 ? android.view.MotionEvent.ACTION_DOWN
+                    : step == 12 ? android.view.MotionEvent.ACTION_UP : android.view.MotionEvent.ACTION_MOVE;
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(down, down + step * 20L, action,
+                    from + (to - from) * Math.min(step, 11) / 11f, y, 0);
+            try { in.sendPointerSync(event); } finally { event.recycle(); }
+            SystemClock.sleep(20);
         }
     }
 
