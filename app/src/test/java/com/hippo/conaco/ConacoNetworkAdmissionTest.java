@@ -34,6 +34,7 @@ public class ConacoNetworkAdmissionTest {
     private AtomicInteger admissions;
 
     @Before public void setup() throws Exception {
+        com.hippo.ehviewer.Settings.initialize(org.robolectric.RuntimeEnvironment.getApplication());
         server = new MockWebServer();
         server.start();
         Conaco.Builder<String> builder = new Conaco.Builder<>();

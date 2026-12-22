@@ -29,27 +29,27 @@ public class GallerySectionDividerTest {
                 R.style.AppTheme)).inflate(R.layout.item_popular_history_divider, null);
         divider.measure(View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        assertEquals(11, divider.getPaddingTop());
-        assertEquals(11, divider.getPaddingBottom());
-        assertEquals(46, divider.getMeasuredHeight());
-        divider.layout(0, 0, 200, 46);
-        Bitmap bitmap = Bitmap.createBitmap(200, 46, Bitmap.Config.ARGB_8888);
+        assertEquals(34, divider.getPaddingTop());
+        assertEquals(34, divider.getPaddingBottom());
+        assertEquals(92, divider.getMeasuredHeight());
+        divider.layout(0, 0, 200, 92);
+        Bitmap bitmap = Bitmap.createBitmap(200, 92, Bitmap.Config.ARGB_8888);
         divider.draw(new Canvas(bitmap));
-        for (int y = 0; y < 46; y++) {
-            if ((y >= 11 && y < 20) || (y >= 26 && y < 35)) assertTrue(Color.alpha(bitmap.getPixel(100, y)) >= 128);
+        for (int y = 0; y < 92; y++) {
+            if ((y >= 34 && y < 43) || (y >= 49 && y < 58)) assertTrue(Color.alpha(bitmap.getPixel(100, y)) >= 128);
             else assertEquals(0, Color.alpha(bitmap.getPixel(100, y)));
         }
         for (int y = 0; y < 9; y++) {
             for (int x = 0; x < 200; x++) {
-                assertEquals(bitmap.getPixel(x, 11 + y), bitmap.getPixel(x, 26 + y));
+                assertEquals(bitmap.getPixel(x, 34 + y), bitmap.getPixel(x, 49 + y));
             }
         }
         // Antialiasing may cover the immediately adjacent pixel at a rounded endpoint.
-        assertEquals(0, Color.alpha(bitmap.getPixel(28, 15)));
-        assertEquals(0, Color.alpha(bitmap.getPixel(171, 15)));
-        assertTrue(Color.alpha(bitmap.getPixel(30, 15)) > 0);
-        assertTrue(Color.alpha(bitmap.getPixel(169, 15)) > 0);
-        assertTrue(Color.alpha(bitmap.getPixel(30, 11)) < Color.alpha(bitmap.getPixel(38, 11)));
+        assertEquals(0, Color.alpha(bitmap.getPixel(28, 38)));
+        assertEquals(0, Color.alpha(bitmap.getPixel(171, 38)));
+        assertTrue(Color.alpha(bitmap.getPixel(30, 38)) > 0);
+        assertTrue(Color.alpha(bitmap.getPixel(169, 38)) > 0);
+        assertTrue(Color.alpha(bitmap.getPixel(30, 34)) < Color.alpha(bitmap.getPixel(38, 34)));
     }
 
     @Test @Config(qualifiers = "xxhdpi")
@@ -60,8 +60,8 @@ public class GallerySectionDividerTest {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         assertEquals(7, divider.getResources().getDimensionPixelSize(R.dimen.gallery_section_divider_thickness));
         assertEquals(5, divider.getResources().getDimensionPixelSize(R.dimen.gallery_section_divider_line_gap));
-        assertEquals(9, divider.getPaddingTop());
-        assertEquals(9, divider.getPaddingBottom());
-        assertEquals(37, divider.getMeasuredHeight());
+        assertEquals(27, divider.getPaddingTop());
+        assertEquals(27, divider.getPaddingBottom());
+        assertEquals(73, divider.getMeasuredHeight());
     }
 }

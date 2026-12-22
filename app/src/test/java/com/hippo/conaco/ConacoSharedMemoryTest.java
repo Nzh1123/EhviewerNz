@@ -69,6 +69,7 @@ public class ConacoSharedMemoryTest {
     }
 
     @Test public void sameSheetWaitersShareOneDownloadAndDecodeAndCanCancelIndependently() throws Exception {
+        com.hippo.ehviewer.Settings.initialize(org.robolectric.RuntimeEnvironment.getApplication());
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setBody("abcdefghijklmnop"));
             server.start();

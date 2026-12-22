@@ -2017,7 +2017,7 @@ public class PopularGalleryRenderingTest {
     private void clickRatingFab() {
         View controls = LayoutInflater.from(scene.getContext()).inflate(R.layout.scene_gallery_list, null);
         scene.onClickSecondaryFab(controls.findViewById(R.id.fab_layout),
-                controls.findViewById(R.id.rating_sort_fab), 11);
+                controls.findViewById(R.id.rating_sort_fab), 12);
     }
 
     private void finishPopularRatingSort(ManualProgressExecutor jobs) {

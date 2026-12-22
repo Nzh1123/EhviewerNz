@@ -382,9 +382,9 @@ public class PopularGalleryActionsTest {
             }
         });
         updates.performClick();
-        assertEquals(9, clicked[0]);
-        previous.performClick();
         assertEquals(10, clicked[0]);
+        previous.performClick();
+        assertEquals(11, clicked[0]);
     }
 
     @Test public void staleSubscriptionRefreshFollowsPrimaryFabAndReservesItsOwnSlot() {
@@ -745,7 +745,7 @@ public class PopularGalleryActionsTest {
             }
         });
         root.findViewById(R.id.rating_sort_fab).performClick();
-        assertEquals(11, clicked[0]);
+        assertEquals(12, clicked[0]);
     }
 
     private void bind(String field, int id) {

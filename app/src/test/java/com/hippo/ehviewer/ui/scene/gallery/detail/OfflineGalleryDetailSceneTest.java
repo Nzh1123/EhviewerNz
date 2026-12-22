@@ -1323,7 +1323,8 @@ public class OfflineGalleryDetailSceneTest {
     }
 
     private AlertDialog openTitleKeywordDialog() {
-        ReflectionHelpers.callInstanceMethod(scene, "showTitleKeywordSearchDialog");
+        ReflectionHelpers.callInstanceMethod(scene, "showTitleKeywordSearchDialog",
+                ReflectionHelpers.ClassParameter.from(boolean.class, false));
         ShadowLooper.idleMainLooper();
         return (AlertDialog) ShadowDialog.getLatestDialog();
     }
@@ -2251,7 +2252,7 @@ public class OfflineGalleryDetailSceneTest {
         root.layout(0, 0, 400, 1600);
         ViewGroup grid = ReflectionHelpers.getField(actions, "mGrid");
         ViewGroup first = (ViewGroup) grid.getChildAt(0);
-        ViewGroup last = (ViewGroup) grid.getChildAt(grid.getChildCount() - 1);
+        ViewGroup last = (ViewGroup) grid.getChildAt(grid.getChildCount() - 2);
         assertEquals(4, grid.getChildCount());
         TextView lone = (TextView) last.getChildAt(0);
         assertEquals(context.getString(R.string.translation_gallery), lone.getText().toString());
@@ -2419,7 +2420,7 @@ public class OfflineGalleryDetailSceneTest {
     @Implements(LoadImageView.class)
     public static class ImageShadow extends org.robolectric.shadows.ShadowView {
         @Implementation protected void unload() {}
-        @Implementation protected void load(String key, String url, DataContainer container, boolean network, boolean hardware) {
+        @Implementation protected void load(String key, String url, DataContainer container, boolean network, boolean hardware, String referer) {
             imageNetworkLoads.add(network);
         }
     }

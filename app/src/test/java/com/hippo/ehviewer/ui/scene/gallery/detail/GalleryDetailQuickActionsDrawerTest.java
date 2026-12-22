@@ -156,6 +156,8 @@ public class GalleryDetailQuickActionsDrawerTest {
             if (actions[i] == GalleryDetailQuickActions.TORRENT) button = buttons[i];
         }
         assertNotNull(button);
+        View toggle = ReflectionHelpers.getField(quickActions, "mMoreToggle");
+        toggle.performClick();
         assertTrue(gridButtons().contains(button));
         assertEquals(host.getString(R.string.torrents), button.getText().toString());
     }
@@ -548,6 +550,7 @@ public class GalleryDetailQuickActionsDrawerTest {
         ViewGroup grid = grid();
         for (int i = 0; i < grid.getChildCount(); i++) {
             ViewGroup row = (ViewGroup) grid.getChildAt(i);
+            if (row == ReflectionHelpers.getField(ReflectionHelpers.getField(scene, "mQuickActions"), "mMoreToggle")) continue;
             assertTrue(row.getChildCount() <= 2);
             for (int j = 0; j < row.getChildCount(); j++) {
                 if (row.getChildAt(j) instanceof TextView button) out.add(button);
