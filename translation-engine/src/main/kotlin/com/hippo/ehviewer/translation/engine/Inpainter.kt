@@ -1,7 +1,6 @@
 package com.hippo.ehviewer.translation.engine
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.Rect
 import kotlin.math.*
 
@@ -58,37 +57,20 @@ class Inpainter @JvmOverloads constructor(modelPath: String, private val cfg: In
             }
         }
         if (aiMask != null && hasAiPixels) {
-            checkRelevant()
             val side = cfg.tileSize
-            val resized = Bitmap.createScaledBitmap(page, side, side, true)
-            val small = IntArray(side * side)
-            try { resized.getPixels(small, 0, side, 0, 0, side, side) }
-            finally { if (resized !== page) resized.recycle() }
-            val holes = FloatArray(small.size)
-            val input = FloatArray(small.size * 3)
-            for (y in 0 until side) for (x in 0 until side) {
-                val i = y * side + x
-                val sx = (x.toLong() * width / side).toInt(); val sy = (y.toLong() * height / side).toInt()
-                if (aiMask[sy * width + sx].toInt() != 0) holes[i] = 1f
-                else for (channel in 0..2) input[channel * small.size + i] =
-                    ((small[i] ushr (16 - channel * 8)) and 255) / 127.5f - 1f
-            }
-            checkRelevant()
+            val holes = FloatArray(side * side)
+            val input = FloatArray(holes.size * 3)
             val restored = FloatArray(input.size)
-            model().inpaint(input, holes, side, restored)
-            for (i in small.indices) {
-                small[i] = Color.rgb(((restored[i] + 1) * 127.5f).toInt().coerceIn(0, 255),
-                    ((restored[small.size + i] + 1) * 127.5f).toInt().coerceIn(0, 255),
-                    ((restored[2 * small.size + i] + 1) * 127.5f).toInt().coerceIn(0, 255))
+            val boxes = complex.map { bounds[it] }.map { box -> intArrayOf(max(0, box[0] - cfg.maskRadius),
+                max(0, box[1] - cfg.maskRadius), min(width, box[2] + cfg.maskRadius), min(height, box[3] + cfg.maskRadius)) }
+            for (window in RemovalWindow.plan(boxes, width, height, side)) {
+                checkRelevant()
+                window.sample(pixels, aiMask, width, side, input, holes)
+                if (holes.none { it != 0f }) continue // Boxes of this part contain no glyph strokes.
+                checkRelevant()
+                model().inpaint(input, holes, side, restored)
+                window.restore(pixels, aiMask, width, side, input, holes, restored)
             }
-            val resultSmall = Bitmap.createBitmap(small, side, side, Bitmap.Config.ARGB_8888)
-            val restoredPage = Bitmap.createScaledBitmap(resultSmall, width, height, true)
-            try {
-                for (y in 0 until height) {
-                    restoredPage.getPixels(row, 0, width, 0, y, width, 1)
-                    for (x in row.indices) if (aiMask[y * width + x].toInt() != 0) pixels[y * width + x] = row[x]
-                }
-            } finally { if (restoredPage !== resultSmall) restoredPage.recycle(); resultSmall.recycle() }
         }
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
