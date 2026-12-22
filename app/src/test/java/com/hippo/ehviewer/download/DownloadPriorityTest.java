@@ -132,6 +132,39 @@ public class DownloadPriorityTest {
         assertQueue(2L, 3L);
     }
 
+    @Test public void batchStartsLeaveUnfinishedRangeEditsOutOfTheQueue() throws Exception {
+        manager.stopAllDownload();
+        java.util.Map<Long, GalleryDownloadRangeStore.Entry> ranges = ReflectionHelpers.getField(
+                GalleryDownloadRangeStore.get(RuntimeEnvironment.getApplication()), "ranges");
+        ranges.put(2L, new GalleryDownloadRangeStore.Entry(GalleryPageRange.parse("1-3", 9), 0, true));
+        ranges.put(4L, new GalleryDownloadRangeStore.Entry(GalleryPageRange.parse("1-3", 9), 0, false));
+        // An edit already running for gallery 3 starts the download itself when it completes.
+        assertTrue(GalleryDownloadRangeStore.beginEdit(3));
+        // Keep the resumed edit of gallery 2 from finishing while the queue is inspected.
+        java.util.concurrent.locks.Lock writer = GalleryDownloadRangeStore.lock(2).readLock();
+        writer.lock();
+        try {
+            com.hippo.lib.yorozuya.collect.LongList selected = new com.hippo.lib.yorozuya.collect.LongList();
+            for (long gid = 1; gid <= 4; gid++) selected.add(gid);
+            for (Runnable start : List.<Runnable>of(manager::startAllDownload, () -> manager.startRangeDownload(selected))) {
+                GalleryDownloadRangeStore.endEdit(2);
+                start.run();
+                java.util.Set<Long> queued = new java.util.HashSet<>();
+                queued.add(ReflectionHelpers.<DownloadInfo>getField(manager, "mCurrentTask").gid);
+                for (DownloadInfo info : ReflectionHelpers.<LinkedList<DownloadInfo>>getField(manager, "mWaitList"))
+                    queued.add(info.gid);
+                assertEquals(java.util.Set.of(1L, 4L), queued);
+                assertTrue("An interrupted edit is resumed", GalleryDownloadRangeStore.isEditing(2));
+                manager.stopAllDownload();
+            }
+        } finally {
+            writer.unlock();
+            GalleryDownloadRangeStore.endEdit(2);
+            GalleryDownloadRangeStore.endEdit(3);
+            ranges.clear();
+        }
+    }
+
     private void assertCurrent(long gid) {
         DownloadInfo current = ReflectionHelpers.getField(manager, "mCurrentTask");
         assertNotNull(current);

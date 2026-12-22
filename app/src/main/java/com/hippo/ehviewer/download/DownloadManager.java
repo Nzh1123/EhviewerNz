@@ -796,8 +796,29 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         ensureDownload();
     }
 
+    /**
+     * Pages cannot be stored while a range is being edited, and a gallery queued then would finish
+     * with its images only in the cache. A running edit starts its download itself; an interrupted
+     * one has to be finished first.
+     */
+    private boolean isPageRangeReady(DownloadInfo info, List<DownloadInfo> unfinishedRanges) {
+        if (GalleryDownloadRangeStore.isEditing(info.gid)) return false;
+        GalleryDownloadRangeStore.Entry range = GalleryDownloadRangeStore.peek(info.gid);
+        if (range == null || !range.pending()) return true;
+        unfinishedRanges.add(info);
+        return false;
+    }
+
+    private void finishPageRangeEdits(List<DownloadInfo> unfinishedRanges) {
+        for (DownloadInfo info : unfinishedRanges) {
+            GalleryDownloadRangeStore.Entry range = GalleryDownloadRangeStore.peek(info.gid);
+            if (range != null) changePageRange(info, range.range(), info.label, null, null);
+        }
+    }
+
     void startRangeDownload(LongList gidList) {
         boolean update = false;
+        List<DownloadInfo> unfinishedRanges = new ArrayList<>();
         boolean downloadOrder = Settings.getDownloadOrder();
         if (downloadOrder) {
             for (int i = 0, n = gidList.size(); i < n; i++) {
@@ -811,9 +832,10 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                     continue;
                 }
 
-                if (info.state == DownloadInfo.STATE_NONE ||
+                if ((info.state == DownloadInfo.STATE_NONE ||
                         info.state == DownloadInfo.STATE_FAILED ||
-                        info.state == DownloadInfo.STATE_FINISH) {
+                        info.state == DownloadInfo.STATE_FINISH)
+                        && isPageRangeReady(info, unfinishedRanges)) {
                     update = true;
                     // Set state DownloadInfo.STATE_WAIT
                     info.state = DownloadInfo.STATE_WAIT;
@@ -835,9 +857,10 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                     continue;
                 }
 
-                if (info.state == DownloadInfo.STATE_NONE ||
+                if ((info.state == DownloadInfo.STATE_NONE ||
                         info.state == DownloadInfo.STATE_FAILED ||
-                        info.state == DownloadInfo.STATE_FINISH) {
+                        info.state == DownloadInfo.STATE_FINISH)
+                        && isPageRangeReady(info, unfinishedRanges)) {
                     update = true;
                     // Set state DownloadInfo.STATE_WAIT
                     info.state = DownloadInfo.STATE_WAIT;
@@ -858,17 +881,20 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             // Ensure download
             ensureDownload();
         }
+        finishPageRangeEdits(unfinishedRanges);
     }
 
     void startAllDownload() {
         boolean update = false;
+        List<DownloadInfo> unfinishedRanges = new ArrayList<>();
         // Start all STATE_NONE and STATE_FAILED item
         LinkedList<DownloadInfo> allInfoList = mAllInfoList;
         LinkedList<DownloadInfo> waitList = mWaitList;
         boolean downloadOrder = Settings.getDownloadOrder();
         if (downloadOrder) {
             for (DownloadInfo info : allInfoList) {
-                if (info.state == DownloadInfo.STATE_NONE || info.state == DownloadInfo.STATE_FAILED) {
+                if ((info.state == DownloadInfo.STATE_NONE || info.state == DownloadInfo.STATE_FAILED)
+                        && isPageRangeReady(info, unfinishedRanges)) {
                     update = true;
                     // Set state DownloadInfo.STATE_WAIT
                     info.state = DownloadInfo.STATE_WAIT;
@@ -880,7 +906,8 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             }
         } else {
             for (DownloadInfo info : allInfoList) {
-                if (info.state == DownloadInfo.STATE_NONE || info.state == DownloadInfo.STATE_FAILED) {
+                if ((info.state == DownloadInfo.STATE_NONE || info.state == DownloadInfo.STATE_FAILED)
+                        && isPageRangeReady(info, unfinishedRanges)) {
                     update = true;
                     // Set state DownloadInfo.STATE_WAIT
                     info.state = DownloadInfo.STATE_WAIT;
@@ -901,6 +928,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             // Ensure download
             ensureDownload();
         }
+        finishPageRangeEdits(unfinishedRanges);
     }
 
     public void addDownload(List<DownloadInfo> downloadInfoList) {
