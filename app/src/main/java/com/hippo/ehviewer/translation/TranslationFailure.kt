@@ -56,16 +56,19 @@ internal class TranslationInputFailure(
 internal fun modelVerificationFailure(name: String, diagnostic: String) =
     TranslationModelFailure(R.string.translation_error_model_integrity, diagnostic, name)
 
-internal fun translationFailureMessage(context: Context, @StringRes summary: Int, error: Exception): String {
-    val strings = AppLanguage.context(context)
-    // Exception messages can contain raw SDK text, server data or filesystem paths.
-    val detail = when (error) {
-        is TranslationFailure -> strings.getString(error.detail, *error.arguments)
-        is SocketTimeoutException, is SocketException, is UnknownHostException ->
-            strings.getString(R.string.translation_error_network)
-        is FileNotFoundException, is SecurityException ->
-            strings.getString(R.string.translation_error_storage)
-        else -> strings.getString(R.string.translation_error_retry)
-    }
-    return strings.getString(summary, detail)
+/** A reason to show later, in whatever language the app then uses. */
+internal data class TranslationFailureDetail(@param:StringRes val resource: Int, val arguments: List<Any> = emptyList()) {
+    fun text(context: Context): String = AppLanguage.context(context).getString(resource, *arguments.toTypedArray())
 }
+
+/** Exception messages can contain raw SDK text, server data or filesystem paths. Never show them. */
+internal fun translationFailureDetail(error: Throwable): TranslationFailureDetail = when (error) {
+    is TranslationFailure -> TranslationFailureDetail(error.detail, error.arguments.toList())
+    is SocketTimeoutException, is SocketException, is UnknownHostException ->
+        TranslationFailureDetail(R.string.translation_error_network)
+    is FileNotFoundException, is SecurityException -> TranslationFailureDetail(R.string.translation_error_storage)
+    else -> TranslationFailureDetail(R.string.translation_error_retry)
+}
+
+internal fun translationFailureMessage(context: Context, @StringRes summary: Int, error: Exception): String =
+    AppLanguage.context(context).getString(summary, translationFailureDetail(error).text(context))

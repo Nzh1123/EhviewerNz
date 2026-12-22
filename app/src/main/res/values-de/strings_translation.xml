@@ -121,6 +121,8 @@
     <string name="translation_notification_active_progress">%1$d / %2$d Seiten verarbeitet · Seite %3$d: %4$d%% · %5$d Seiten fehlgeschlagen</string>
     <string name="translation_notification_stop">Übersetzung stoppen</string>
     <string name="translation_gallery_completed">Verarbeitung von %1$d Seiten abgeschlossen · %2$d Seiten fehlgeschlagen</string>
+    <string name="translation_paused">Übersetzung pausiert. %1$s Starte sie erneut, sobald das Problem behoben ist.</string>
+    <string name="translation_gallery_paused">Pausiert nach %1$d / %2$d Seiten. %3$s</string>
     <string name="translation_gallery_unavailable">Galerie kann nicht gelesen werden. Übersetzung gestoppt. Galerie erneut öffnen und noch einmal versuchen.</string>
     <string name="translation_background_unavailable">Hintergrundübersetzungsdienst kann nicht gestartet werden. Übersetzung gestoppt. Zum Reader zurückkehren und erneut versuchen.</string>
     <string name="translation_working">Wird übersetzt…</string>
@@ -133,6 +135,9 @@
     <string name="translation_models_required">Für diese Seite muss ein übersetztes Bild erstellt werden. Erforderliche Modelle unter „Einstellungen → Übersetzung → Modellverwaltung“ vorbereiten. Vorhandene Übersetzungsbilder können weiterhin angezeigt werden.</string>
     <string name="translation_models_required_short">Modelle erforderlich</string>
     <string name="translation_failed">Übersetzung fehlgeschlagen; Originalbild bleibt erhalten. Diese Seite kann erneut versucht werden.</string>
+    <string name="translation_failed_short">Übersetzung fehlgeschlagen</string>
+    <string name="translation_paused_short">Übersetzung pausiert</string>
+    <string name="translation_failure_reason">Grund des Fehlers</string>
     <string name="translation_no_text">Kein übersetzbarer Text gefunden; Originalbild bleibt erhalten</string>
     <string name="translation_animation">Animierte Bilder werden derzeit nicht übersetzt; Originalbild bleibt erhalten</string>
     <string name="translation_retry">Diese Seite erneut übersetzen</string>
@@ -216,6 +221,7 @@
     <string name="translation_error_http">Der Server hat HTTP %1$d zurückgegeben.</string>
     <string name="translation_error_api_response">Die API hat eine ungültige Antwort zurückgegeben. Prüfe die Adresse des Dienstes und die Modelleinstellungen.</string>
     <string name="translation_error_incomplete">Das Modell hat keine vollständige Übersetzung zurückgegeben.</string>
+    <string name="translation_error_source">Das Originalbild dieser Seite konnte nicht gelesen werden. Prüfe die Netzwerkverbindung oder die Quelldatei und versuche es erneut.</string>
     <string name="translation_error_gguf">Wähle eine gültige GGUF-Modelldatei aus.</string>
     <string name="translation_error_model_integrity">Die Modelldatei %1$s konnte nicht überprüft werden. Lade sie erneut herunter oder wähle die richtige Datei aus.</string>
     <string name="translation_error_model_files">Das Modellpaket enthält falsche Dateien oder es fehlen Dateien. Wähle das richtige Paket mit allen erforderlichen Dateien oder lade es erneut herunter.</string>

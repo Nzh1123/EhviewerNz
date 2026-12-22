@@ -184,6 +184,29 @@ class ReaderTranslationControllerTest {
         }
     }
 
+    @Test fun failedPageShowsItsStatusAndTheMenuExplainsTheReason() {
+        withReaderUi { reader, _, _, panel ->
+            ReflectionHelpers.setField(reader.session, "enabled", true)
+            reader.onPageChanged(0)
+            reader.session.states.fail(0, R.string.translation_failed,
+                TranslationFailureDetail(R.string.translation_error_http, listOf(429)))
+            reader.onPageReady(0)
+            val status = panel.findViewById<android.widget.TextView>(R.id.translation_result_status)
+            assertEquals(View.VISIBLE, status.visibility)
+            assertEquals(panel.context.getString(R.string.translation_failed_short), status.text.toString())
+            reader.showMenu(0)
+            val menu = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            val last = menu.listView.adapter.count - 1
+            assertEquals(panel.context.getString(R.string.translation_failure_reason), menu.listView.adapter.getItem(last))
+            menu.listView.performItemClick(null, last, last.toLong())
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            val reason = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            assertEquals(panel.context.getString(R.string.translation_error_http, 429),
+                reason.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString())
+            reason.dismiss()
+        }
+    }
+
     @Test fun menuContainsReaderActionsAndDiagnosticsFollowTheBuildType() {
         withReader { reader, _ ->
             reader.showMenu(0)

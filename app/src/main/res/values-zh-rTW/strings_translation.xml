@@ -123,6 +123,8 @@
     <string name="translation_notification_active_progress">已處理 %1$d / %2$d 頁 · 第 %3$d 頁 %4$d%% · 失敗 %5$d 頁</string>
     <string name="translation_notification_stop">停止翻譯</string>
     <string name="translation_gallery_completed">處理完成，共 %1$d 頁 · 失敗 %2$d 頁</string>
+    <string name="translation_paused">翻譯已暫停。%1$s解決後請重新開啟翻譯。</string>
+    <string name="translation_gallery_paused">已暫停，已處理 %1$d / %2$d 頁。%3$s</string>
     <string name="translation_gallery_unavailable">無法讀取畫廊，翻譯已停止，請重新開啟畫廊後重試。</string>
     <string name="translation_background_unavailable">無法啟動背景翻譯服務，翻譯已停止，請返回閱讀器後重試。</string>
     <string name="translation_working">正在翻譯…</string>
@@ -135,6 +137,9 @@
     <string name="translation_models_required">此頁需要產生譯圖，請先在「設定 → 翻譯 → 模型管理」準備所需模型；已有譯圖仍可查看。</string>
     <string name="translation_models_required_short">需要準備模型</string>
     <string name="translation_failed">翻譯失敗，保留原圖；可重試此頁</string>
+    <string name="translation_failed_short">翻譯失敗</string>
+    <string name="translation_paused_short">翻譯已暫停</string>
+    <string name="translation_failure_reason">查看失敗原因</string>
     <string name="translation_no_text">未找到可翻譯文字，保留原圖</string>
     <string name="translation_animation">暫不翻譯動畫圖片，保留原圖</string>
     <string name="translation_retry">重新翻譯此頁</string>
@@ -216,6 +221,7 @@
     <string name="translation_error_http">伺服器傳回 HTTP %1$d。</string>
     <string name="translation_error_api_response">API 傳回的回應無效。請確認服務網址與模型設定。</string>
     <string name="translation_error_incomplete">模型未傳回完整的譯文。</string>
+    <string name="translation_error_source">無法讀取此頁的原圖。請檢查網路連線或原檔案後再試一次。</string>
     <string name="translation_error_gguf">請選擇有效的 GGUF 模型檔案。</string>
     <string name="translation_error_model_integrity">模型檔案驗證失敗：%1$s。請重新下載或選擇正確的檔案。</string>
     <string name="translation_error_model_files">模型套件中的檔案不符合要求。請選擇含有所有必要檔案的正確套件，或重新下載。</string>

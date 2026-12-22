@@ -11,6 +11,9 @@ internal class TranslationPageRequest(val page: Int, val force: Boolean, val res
     companion object Key : CoroutineContext.Key<TranslationPageRequest>
     val progress = TranslationPageProgress()
     var sourceName: String? = null
+    /** Why the result of this request could not be produced, for the reader and the queue. */
+    var failure: TranslationFailureDetail? = null
+    var serviceFailure: ApiServiceFailure? = null
     @Volatile var isObsolete = false
         private set
     private var apiJob: Job? = null

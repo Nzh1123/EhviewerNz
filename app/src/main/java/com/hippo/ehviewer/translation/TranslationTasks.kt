@@ -15,11 +15,13 @@ internal object TranslationTasks {
     private var nextNotificationId = 0x7301
     val scheduler = TranslationScheduler()
     var listener: (() -> Unit)? = null
-    var completionListener: ((GalleryTranslationSession, Int, Int, Int) -> Unit)? = null
+    var completionListener: ((Completion) -> Unit)? = null
     private val pendingCompletions = mutableListOf<Completion>()
     private var queuesWereActive = false
     private var queuesIdleSince = SystemClock.elapsedRealtime()
-    private data class Completion(val session: GalleryTranslationSession, val total: Int, val failed: Int, val partial: Int)
+    /** The end of a full-gallery run. [pausedBy] names the reason when it stopped before the last page. */
+    data class Completion(val session: GalleryTranslationSession, val total: Int, val failed: Int, val partial: Int,
+                          val processed: Int = total, val pausedBy: TranslationFailureDetail? = null)
 
     fun acquire(context: Context, readerProvider: GalleryProvider2, info: GalleryInfo?): GalleryTranslationSession {
         val identity = GalleryResultIndex.taskIdentity(readerProvider, info)
@@ -73,18 +75,22 @@ internal object TranslationTasks {
     fun modelIdleRemainingMillis(): Long = if (sessions.values.any { it.enabled && it.working }) 15_000
         else (15_000 - (SystemClock.elapsedRealtime() - queuesIdleSince)).coerceAtLeast(0)
 
-    fun completed(session: GalleryTranslationSession, total: Int, failed: Int) {
-        val partial = session.states.partial
-        val notify = completionListener
-        if (notify == null) pendingCompletions.add(Completion(session, total, failed, partial))
-        else notify(session, total, failed, partial)
+    fun completed(session: GalleryTranslationSession, total: Int, failed: Int) =
+        complete(Completion(session, total, failed, session.states.partial))
+
+    fun paused(session: GalleryTranslationSession, reason: TranslationFailureDetail) =
+        complete(Completion(session, session.size.coerceAtLeast(0), session.states.failed, session.states.partial,
+            session.states.completed - session.states.failed, reason))
+
+    private fun complete(completion: Completion) {
+        completionListener?.invoke(completion) ?: pendingCompletions.add(completion)
     }
 
     fun deliverCompletions() {
         val notify = completionListener ?: return
         val pending = pendingCompletions.toList()
         pendingCompletions.clear()
-        pending.forEach { notify(it.session, it.total, it.failed, it.partial) }
+        pending.forEach(notify)
     }
 
     fun release(session: GalleryTranslationSession) {

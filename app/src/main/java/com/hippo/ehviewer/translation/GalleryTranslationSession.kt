@@ -101,6 +101,11 @@ internal class GalleryTranslationSession(
         private set
     var working = false
         private set
+    /** Set while continuing is pointless until the user changes something. Existing results stay visible. */
+    var paused: TranslationFailureDetail? = null
+        private set
+    // Consecutive pages lost to the API service rather than to their own content.
+    private var serviceFailures = 0
     private var sourceStarted = !ownsProvider
     private var activated = false
     private var sourceUsed = false
@@ -122,7 +127,7 @@ internal class GalleryTranslationSession(
     private val navigationSettler = TranslationNavigationSettler()
     private val pageWork = GalleryPageWorkRegistry.acquire(identity)
     private val pageQueue = GalleryPageWork.Queue(
-        active = { enabled && (readerOpen || fullGallery) },
+        active = { enabled && paused == null && (readerOpen || fullGallery) },
         pages = { pendingPages() }, settled = { isPageSettled(it) },
         ordered = { pendingPageSequence() }, contains = ::inWindow, candidates = { candidates() },
         ready = { size > 0 },
@@ -219,6 +224,7 @@ internal class GalleryTranslationSession(
         // Changing a model or language affects future work; existing page results remain reusable.
         activeOptions = options
         enabled = true
+        resumeQueue()
         pendingStart = current
         states.clear()
         completedFiles.forEach { (page, file) -> states[page] = imageState(file) }
@@ -236,6 +242,8 @@ internal class GalleryTranslationSession(
 
     fun translateFullGallery(): Boolean {
         if (!enable() || !enabled) return false
+        resumeQueue()
+        states.forgetFailures()
         fullGallery = true
         // Promotion shares the ordinary queue's foreground execution and wake lock.
         if (working && !ensureExecutionService()) return false
@@ -243,6 +251,42 @@ internal class GalleryTranslationSession(
         enqueue(current, false)
         return enabled
     }
+
+    private fun resumeQueue() {
+        paused = null
+        serviceFailures = 0
+    }
+
+    /** Main thread. Every further page would only be detected and read to fail in the same way. */
+    private fun pause(reason: TranslationFailureDetail, configuration: Boolean) {
+        if (paused != null) return
+        if (fullGallery) TranslationTasks.paused(this, reason)
+        fullGallery = false
+        Toast.makeText(context, AppLanguage.context(context).getString(R.string.translation_paused, reason.text(context)),
+            Toast.LENGTH_LONG).show()
+        if (reader == null || !readerOpen) disable()
+        // An outage ends by itself, so the few pages around the reader may still try.
+        else if (configuration) {
+            paused = reason
+            serviceRequested = false
+        }
+    }
+
+    /** Record why a page has no result, tell the reader about the visible one, and stop a hopeless queue. */
+    internal suspend fun failPage(epoch: Int, request: TranslationPageRequest, error: Throwable? = null) =
+        withContext(Dispatchers.Main) {
+            if (generation != epoch || request.isObsolete || !enabled) return@withContext
+            val reason = error?.let(::translationFailureDetail) ?: request.failure
+                ?: TranslationFailureDetail(R.string.translation_error_retry)
+            states.fail(request.page, if (request.retryMissing) R.string.translation_partial else R.string.translation_failed, reason)
+            val service = request.serviceFailure
+            if (service != null) serviceFailures++
+            if (service != null && (service.configuration || fullGallery && serviceFailures >= SERVICE_FAILURE_LIMIT))
+                pause(reason, service.configuration)
+            else if (browsing && reader != null && request.page == current)
+                Toast.makeText(context, reason.text(context), Toast.LENGTH_LONG).show()
+            changed()
+        }
 
     private val indexedSources = java.util.concurrent.ConcurrentHashMap<String, GalleryResultIndex.Source>()
     private var reconciledResults = false
@@ -325,7 +369,7 @@ internal class GalleryTranslationSession(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun startWorker() {
-        if (!enabled || !activated) return
+        if (!enabled || !activated || paused != null) return
         retainedModels.queued()
         working = true
         if (!ensureExecutionService()) return
@@ -389,7 +433,7 @@ internal class GalleryTranslationSession(
                     }
                     val memoryEpoch = TranslationRuntime.memoryEpoch
                     fun retainNativeModels() = options.backend == TranslationBackend.NATIVE_LLM &&
-                        enabled && browsing && generation == epoch &&
+                        enabled && browsing && paused == null && generation == epoch &&
                         memoryEpoch == TranslationRuntime.memoryEpoch && memoryPolicy.canRetain()
                     try {
                         suspend fun process(request: TranslationPageRequest): Unit = withContext(request) {
@@ -434,8 +478,10 @@ internal class GalleryTranslationSession(
                                         if (generation == epoch && !request.isObsolete) {
                                             val attempts = (sourceAttempts[page] ?: 0) + 1
                                             sourceAttempts[page] = attempts
-                                            states[page] = if (attempts < 30) R.string.translation_waiting
-                                                else if (request.retryMissing) R.string.translation_partial else R.string.translation_failed
+                                            if (attempts < 30) states[page] = R.string.translation_waiting
+                                            else states.fail(page, if (request.retryMissing) R.string.translation_partial
+                                                else R.string.translation_failed,
+                                                TranslationFailureDetail(R.string.translation_error_source))
                                             if (attempts == 1) provider.prepareTranslationSource(page)
                                             if (request.force && attempts < 30) forced.add(page)
                                             if (request.retryMissing && attempts < 30) partialRetries.add(page)
@@ -591,10 +637,8 @@ internal class GalleryTranslationSession(
                                     }
                                     if (pageOptions.backend == TranslationBackend.ML_KIT && prepared!!.regions.isNotEmpty()) {
                                         if (pageOptions.source == TranslationLanguages.AUTO_SOURCE) {
-                                            status(epoch, page, R.string.translation_failed)
-                                            withContext(Dispatchers.Main) {
-                                                AppLanguage.showToast(context, R.string.translation_source_unknown, Toast.LENGTH_LONG)
-                                            }
+                                            request.failure = TranslationFailureDetail(R.string.translation_source_unknown)
+                                            failPage(epoch, request)
                                             return@withContext
                                         }
                                         if (!mlReady(pageOptions)) {
@@ -617,9 +661,10 @@ internal class GalleryTranslationSession(
                                     retainPreparation = !saved || prepared?.translationResume(pageOptions.cacheIdentity())?.missingCount?.let { it > 0 } == true
                                     ensureActive()
                                     request.ensureRelevant()
-                                    if (!saved) status(epoch, page,
-                                        if (yielded.get()) R.string.translation_waiting else if (request.retryMissing)
-                                            R.string.translation_partial else R.string.translation_failed)
+                                    if (!saved) {
+                                        if (yielded.get()) status(epoch, page, R.string.translation_waiting)
+                                        else failPage(epoch, request)
+                                    }
                                 } finally {
                                     prepared?.let {
                                         if (retainPreparation) TranslationRuntime.preparedPages.put(preparationKey, it, pageOptions.cacheIdentity())
@@ -643,7 +688,7 @@ internal class GalleryTranslationSession(
                             } catch (error: Exception) {
                                 android.util.Log.w("GalleryTranslation",
                                     "Page ${page + 1} failed before rendering (${error.javaClass.simpleName})")
-                                status(epoch, page, if (request.retryMissing) R.string.translation_partial else R.string.translation_failed)
+                                failPage(epoch, request, error)
                             } finally {
                                 if (imageReservation > 0L) apiImages.release(imageReservation)
                                 source.delete()
@@ -730,7 +775,8 @@ internal class GalleryTranslationSession(
                         turn?.let { TranslationTasks.scheduler.release(it) }
                         // Reader events can arrive after nextRequest() returned null while the
                         // engine is closing. Recheck before declaring the session idle.
-                        if (enabled && worker == null && (fullGallery || yielded.get() || firstUnsettled() != null)) startWorker()
+                        if (enabled && paused == null && worker == null &&
+                            (fullGallery || yielded.get() || firstUnsettled() != null)) startWorker()
                         else if (worker == null && !readerOpen && reader == null && !fullGallery)
                             TranslationTasks.release(this@GalleryTranslationSession)
                         else if (worker == null) retainedModels.idle()
@@ -764,6 +810,7 @@ internal class GalleryTranslationSession(
                 partialRetries.remove(page)
                 invalidateResult(page)
             }
+            resumeQueue()
             forced.add(page); states.remove(page); sourceAttempts.remove(page)
             changed()
         }
@@ -807,7 +854,7 @@ internal class GalleryTranslationSession(
     private fun nextRequest(): TranslationPageRequest? = nextRequest(null)
 
     private fun nextRequest(selectedPage: Int?): TranslationPageRequest? {
-        if (!enabled) return null
+        if (!enabled || paused != null) return null
         val concurrent = activeOptions.backend == TranslationBackend.LLM_API
         val pages = if (selectedPage == null) candidates() else sequenceOf(selectedPage).filter { inWindow(it) }
         val page = pages.firstOrNull {
@@ -836,7 +883,7 @@ internal class GalleryTranslationSession(
 
     /** Current reader page, its lookahead, then all detached or out-of-window work. */
     internal fun schedulingPriority(): Int {
-        if (!enabled) return 3
+        if (!enabled || paused != null) return 3
         // Current/lookahead checks are bounded by the reader window. Avoid allocating
         // and inspecting an entire gallery on Main for every scheduler decision.
         if (browsing && reader != null && (readerOpen || fullGallery)) {
@@ -919,7 +966,11 @@ internal class GalleryTranslationSession(
                             request.force && checkpoint != null &&
                                 it.existingImage(key)?.let { image -> !TranslationResultStore.isPartial(image) } == true
                         }
-                    } ?: return@withContext false
+                    }
+                    if (results == null) {
+                        request.failure = TranslationFailureDetail(R.string.translation_error_incomplete)
+                        return@withContext false
+                    }
                     TranslationOverlay.extract(original, result.page)
                     // Hold one encoding lease even if navigation releases the reader's lease.
                     // Image.create wraps this exact Bitmap; it does not copy the full page.
@@ -949,6 +1000,7 @@ internal class GalleryTranslationSession(
                         if (relevant) {
                             withContext(Dispatchers.Main) {
                                 if (enabled && generation == epoch && !request.isObsolete) {
+                                    serviceFailures = 0
                                     timings[request.page] = result.stats
                                     completedNames[request.page] = sourceName
                                 }
@@ -965,7 +1017,10 @@ internal class GalleryTranslationSession(
                     resultLock.withLock {
                         val sourceName = request.sourceName ?: resultSourceName(request.page)
                         val results = resultStore(options, sourceName, replacement = request.force)
-                        if (request.force && results.existingImage(key) != null) return@withContext false
+                        if (request.force && results.existingImage(key) != null) {
+                            request.failure = TranslationFailureDetail(R.string.translation_error_incomplete)
+                            return@withContext false
+                        }
                         results.recordSkipped(key)
                         withContext(Dispatchers.Main) {
                             if (enabled && generation == epoch && !request.isObsolete) {
@@ -980,6 +1035,10 @@ internal class GalleryTranslationSession(
                 }
                 is PageResult.Failed -> {
                     android.util.Log.w("GalleryTranslation", "Page ${request.page + 1} failed: ${result.reason}")
+                    // Without an exception the translator answered, but with nothing usable for this page.
+                    request.failure = result.cause?.let(::translationFailureDetail)
+                        ?: TranslationFailureDetail(R.string.translation_error_incomplete)
+                    request.serviceFailure = result.cause as? ApiServiceFailure
                     false
                 }
             }
@@ -999,7 +1058,12 @@ internal class GalleryTranslationSession(
             val store = resultStore(options, name)
             val hit = store.findSavedResult() ?: return@withLock
             val file = hit.image ?: return@withLock
+            val reason = withContext(Dispatchers.Main) { states.reason(page) }
             display(epoch, page, file, hit.key, store.persists, state = failure)
+            // Showing the previous result again must not hide why it was not replaced.
+            if (reason != null) withContext(Dispatchers.Main) {
+                if (generation == epoch && states[page] == failure) states.fail(page, failure, reason)
+            }
         }
     }
 
@@ -1054,6 +1118,7 @@ internal class GalleryTranslationSession(
         enabled = false
         fullGallery = false
         serviceRequested = false
+        resumeQueue()
         generation++
         sourceLanguage = GallerySourceLanguage()
         retainedModels.release()
@@ -1220,6 +1285,7 @@ internal class GalleryTranslationSession(
     }
 
     companion object {
+        private const val SERVICE_FAILURE_LIMIT = 3
         val imageStates = setOf(R.string.translation_done, R.string.translation_partial)
         private fun imageState(file: UniFile) = if (TranslationResultStore.isPartial(file)) R.string.translation_partial else R.string.translation_done
         val completedStates = setOf(R.string.translation_done, R.string.translation_failed,

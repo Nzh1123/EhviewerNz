@@ -171,7 +171,7 @@ class ResumablePipeline(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            PageResult.Failed("${error.javaClass.simpleName}: ${error.message ?: "Translation failed"}")
+            PageResult.Failed("${error.javaClass.simpleName}: ${error.message ?: "Translation failed"}", error)
         } finally {
             if (!delivered) {
                 if (!image.isActive && !image.isCompleted) image.cancel()

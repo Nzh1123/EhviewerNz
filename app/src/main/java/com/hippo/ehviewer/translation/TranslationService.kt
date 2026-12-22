@@ -57,9 +57,9 @@ class TranslationService : Service() {
             }
         }
         SuperResolutionTasks.listener = TranslationTasks.listener
-        TranslationTasks.completionListener = { session, total, failed, partial ->
-            notifications.notify(taskId(session), notification(notificationResources(), session, completed = true,
-                completedTotal = total, completedFailed = failed, completedPartial = partial))
+        TranslationTasks.completionListener = { completion ->
+            notifications.notify(taskId(completion.session),
+                notification(notificationResources(), completion.session, completion))
         }
         TranslationTasks.deliverCompletions()
     }
@@ -175,15 +175,17 @@ class TranslationService : Service() {
     private fun queueText(strings: Context, text: String, queued: Int?) = text +
         (queued?.let { " · " + strings.getString(R.string.gallery_processing_queued, it) } ?: "")
 
-    private fun notification(strings: Context, session: GalleryTranslationSession, completed: Boolean = false,
-                             completedTotal: Int = session.total, completedFailed: Int = session.failed,
-                             completedPartial: Int = session.partial, queuedGalleries: Int? = null): Notification {
-        val baseText = if (completed) strings.getString(R.string.translation_gallery_completed, completedTotal, completedFailed)
+    private fun notification(strings: Context, session: GalleryTranslationSession,
+                             completion: TranslationTasks.Completion? = null, queuedGalleries: Int? = null): Notification {
+        val completed = completion != null
+        val baseText = if (completion != null) completion.pausedBy?.let {
+            strings.getString(R.string.translation_gallery_paused, completion.processed, completion.total, it.text(strings))
+        } ?: strings.getString(R.string.translation_gallery_completed, completion.total, completion.failed)
         else if (session.activePage != null) strings.getString(R.string.translation_notification_active_progress,
             session.completed, session.total, checkNotNull(session.activePage) + 1,
             (session.pageProgress.value + 5) / 10, session.failed)
         else strings.getString(R.string.translation_notification_progress, session.completed, session.total, session.failed)
-        val partial = if (completed) completedPartial else session.partial
+        val partial = completion?.partial ?: session.partial
         val partialText = if (partial > 0) strings.getString(R.string.translation_partial_count, partial) else ""
         val text = queueText(strings, baseText + partialText, queuedGalleries)
         val builder = NotificationCompat.Builder(this, channel)

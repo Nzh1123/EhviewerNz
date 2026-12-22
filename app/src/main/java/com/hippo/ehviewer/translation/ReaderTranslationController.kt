@@ -150,7 +150,8 @@ class ReaderTranslationController @JvmOverloads constructor(
             val message = when (states[current]) {
                 R.string.translation_partial -> R.string.translation_partial_short
                 R.string.translation_models_required -> R.string.translation_models_required_short
-                else -> null
+                R.string.translation_failed -> R.string.translation_failed_short
+                else -> if (session.paused != null && !isPageSettled(current)) R.string.translation_paused_short else null
             }
             visibility = if (message == null) View.GONE else View.VISIBLE
             if (message != null) setText(message)
@@ -209,6 +210,7 @@ class ReaderTranslationController @JvmOverloads constructor(
         val partial = states[page] == R.string.translation_partial
         val needsModels = states[page] == R.string.translation_models_required
         val importPosition = 4 + (if (BuildConfig.DEBUG) 1 else 0) + (if (needsModels) 1 else 0)
+        val reason = states.reason(page) ?: session.paused
         val pageTitle = activity.getString(R.string.page_menu_title, page + 1)
         val title = "$pageTitle · ${activity.getString(R.string.settings_translation)}"
         AlertDialog.Builder(activity).setTitle(title)
@@ -219,8 +221,13 @@ class ReaderTranslationController @JvmOverloads constructor(
                 activity.getString(R.string.translation_source),
             ) + (if (BuildConfig.DEBUG) listOf(activity.getString(R.string.translation_timings)) else emptyList()) +
                 (if (needsModels) listOf(activity.getString(R.string.translation_settings)) else emptyList()) +
-                activity.getString(R.string.result_import))
+                activity.getString(R.string.result_import) +
+                (if (reason != null) listOf(activity.getString(R.string.translation_failure_reason)) else emptyList()))
                 .toTypedArray()) { _, which ->
+                if (reason != null && which == importPosition + 1) {
+                    showFailure(reason)
+                    return@setItems
+                }
                 if (which == importPosition) {
                     com.hippo.ehviewer.gallery.GalleryResultImportDialog.show(activity, provider, galleryInfo)
                     return@setItems
@@ -259,6 +266,12 @@ class ReaderTranslationController @JvmOverloads constructor(
                     }
                 }
             }.show()
+    }
+
+    private fun showFailure(reason: TranslationFailureDetail) {
+        AlertDialog.Builder(activity).setTitle(R.string.translation_failure_reason).setMessage(reason.text(activity))
+            .setPositiveButton(android.R.string.ok, null)
+            .setNeutralButton(R.string.translation_settings) { _, _ -> showSettings() }.show()
     }
 
     private fun showSourceLanguage() {

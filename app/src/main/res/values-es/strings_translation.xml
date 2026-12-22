@@ -121,6 +121,8 @@
     <string name="translation_notification_active_progress">Procesadas %1$d / %2$d páginas · Página %3$d: %4$d%% · Fallidas %5$d páginas</string>
     <string name="translation_notification_stop">Detener traducción</string>
     <string name="translation_gallery_completed">Procesamiento de %1$d páginas completado · Fallidas %2$d páginas</string>
+    <string name="translation_paused">Traducción en pausa. %1$s Vuelve a iniciarla cuando se resuelva.</string>
+    <string name="translation_gallery_paused">En pausa tras %1$d / %2$d páginas. %3$s</string>
     <string name="translation_gallery_unavailable">No se puede leer la galería. Se ha detenido la traducción. Vuelve a abrir la galería e inténtalo de nuevo.</string>
     <string name="translation_background_unavailable">No se puede iniciar el servicio de traducción en segundo plano. Se ha detenido la traducción. Vuelve al lector e inténtalo de nuevo.</string>
     <string name="translation_working">Traduciendo…</string>
@@ -133,6 +135,9 @@
     <string name="translation_models_required">Esta página necesita una imagen traducida. Prepara los modelos necesarios en «Ajustes → Traducción → Gestión de modelos». Las imágenes ya traducidas siguen disponibles.</string>
     <string name="translation_models_required_short">Se requieren modelos</string>
     <string name="translation_failed">Error de traducción; se conserva la imagen original. Puedes reintentar esta página.</string>
+    <string name="translation_failed_short">Error de traducción</string>
+    <string name="translation_paused_short">Traducción en pausa</string>
+    <string name="translation_failure_reason">Motivo del error</string>
     <string name="translation_no_text">No se encontró texto traducible; se conserva la imagen original</string>
     <string name="translation_animation">Las imágenes animadas aún no se traducen; se conserva la imagen original</string>
     <string name="translation_retry">Volver a traducir esta página</string>
@@ -216,6 +221,7 @@
     <string name="translation_error_http">El servidor devolvió HTTP %1$d.</string>
     <string name="translation_error_api_response">La API devolvió una respuesta no válida. Revisa la dirección del servicio y la configuración del modelo.</string>
     <string name="translation_error_incomplete">El modelo no devolvió una traducción completa.</string>
+    <string name="translation_error_source">No se pudo leer la imagen original de esta página. Comprueba la conexión de red o el archivo de origen e inténtalo de nuevo.</string>
     <string name="translation_error_gguf">Selecciona un archivo de modelo GGUF válido.</string>
     <string name="translation_error_model_integrity">No se pudo verificar el archivo de modelo %1$s. Vuelve a descargarlo o selecciona el archivo correcto.</string>
     <string name="translation_error_model_files">El paquete contiene archivos incorrectos o faltan archivos. Selecciona el paquete correcto con todos los archivos necesarios o vuelve a descargarlo.</string>

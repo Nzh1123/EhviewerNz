@@ -137,7 +137,7 @@ class TranslationWorkerLifecycleTest {
         val reader = Reader()
         val previousListener = TranslationTasks.completionListener
         var completions = 0
-        TranslationTasks.completionListener = { completed, total, failed, _ ->
+        TranslationTasks.completionListener = { (completed, total, failed) ->
             assertSame(session, completed)
             assertEquals(8, total)
             assertEquals(0, failed)
@@ -243,7 +243,7 @@ class TranslationWorkerLifecycleTest {
         val session = acquire(source, ahead = 0)
         var completions = 0
         val previousListener = TranslationTasks.completionListener
-        TranslationTasks.completionListener = { completed, total, failed, _ ->
+        TranslationTasks.completionListener = { (completed, total, failed) ->
             assertSame(session, completed)
             assertEquals(8, total)
             assertEquals(0, failed)

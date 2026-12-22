@@ -121,6 +121,8 @@
     <string name="translation_notification_active_progress">%1$d / %2$d ページ処理済み · %3$d ページ目 %4$d%% · %5$d ページ失敗</string>
     <string name="translation_notification_stop">翻訳を停止</string>
     <string name="translation_gallery_completed">全 %1$d ページの処理完了 · %2$d ページ失敗</string>
+    <string name="translation_paused">翻訳を一時停止しました。%1$s解決後に翻訳を再開してください。</string>
+    <string name="translation_gallery_paused">一時停止しました。%1$d / %2$d ページ処理済み。%3$s</string>
     <string name="translation_gallery_unavailable">ギャラリーを読み込めないため翻訳を停止しました。ギャラリーを開き直して再試行してください。</string>
     <string name="translation_background_unavailable">バックグラウンド翻訳サービスを開始できないため翻訳を停止しました。リーダーに戻って再試行してください。</string>
     <string name="translation_working">翻訳中…</string>
@@ -133,6 +135,9 @@
     <string name="translation_models_required">このページは翻訳画像の生成が必要です。「設定 → 翻訳 → モデル管理」で必要なモデルを準備してください。既存の翻訳画像は引き続き閲覧できます。</string>
     <string name="translation_models_required_short">モデルの準備が必要</string>
     <string name="translation_failed">翻訳に失敗しました。原画像を保持します。このページを再試行できます</string>
+    <string name="translation_failed_short">翻訳失敗</string>
+    <string name="translation_paused_short">翻訳を一時停止中</string>
+    <string name="translation_failure_reason">失敗の理由</string>
     <string name="translation_no_text">翻訳できる文字が見つかりませんでした。原画像を保持します</string>
     <string name="translation_animation">アニメーション画像はまだ翻訳できません。原画像を保持します</string>
     <string name="translation_retry">このページを再翻訳</string>
@@ -216,6 +221,7 @@
     <string name="translation_error_http">サーバーから HTTP %1$d が返されました。</string>
     <string name="translation_error_api_response">API から無効な応答が返されました。サービスのアドレスとモデル設定を確認してください。</string>
     <string name="translation_error_incomplete">モデルから完全な翻訳結果が返されませんでした。</string>
+    <string name="translation_error_source">このページの原画像を読み込めませんでした。ネットワーク接続または元のファイルを確認してから、もう一度お試しください。</string>
     <string name="translation_error_gguf">有効な GGUF モデルファイルを選択してください。</string>
     <string name="translation_error_model_integrity">モデルファイル %1$s を検証できませんでした。再ダウンロードするか、正しいファイルを選択してください。</string>
     <string name="translation_error_model_files">モデルパッケージに誤ったファイルがあるか、必要なファイルが不足しています。必要なファイルがすべて揃ったパッケージを選ぶか、再ダウンロードしてください。</string>

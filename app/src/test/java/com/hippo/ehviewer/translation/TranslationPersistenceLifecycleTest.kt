@@ -376,12 +376,18 @@ class TranslationPersistenceLifecycleTest {
 
     @Test fun failedTranslationDoesNotPublishAnImageOrSkipMarker() = withSession { session ->
         val key = store().key(provider.sources[0])
+        val refused = TranslationPageRequest(0, false); val incomplete = TranslationPageRequest(0, false)
         val job = jobs.launch {
-            assertFalse(session.finishWithSource(0, TranslationPageRequest(0, false), key, options) {
-                PageResult.Failed("incomplete")
+            assertFalse(session.finishWithSource(0, refused, key, options) {
+                PageResult.Failed("refused", ApiServiceFailure.http(403, null))
             })
+            assertFalse(session.finishWithSource(0, incomplete, key, options) { PageResult.Failed("incomplete") })
         }
         await { job.isCompleted }
+        assertEquals(TranslationFailureDetail(R.string.translation_error_http, listOf(403)), refused.failure)
+        assertTrue(refused.serviceFailure!!.configuration)
+        assertEquals(TranslationFailureDetail(R.string.translation_error_incomplete), incomplete.failure)
+        assertNull(incomplete.serviceFailure)
         assertFalse(savedDir.exists())
         assertNull(store().existingImage(key))
         assertFalse(store().isSkipped(key))

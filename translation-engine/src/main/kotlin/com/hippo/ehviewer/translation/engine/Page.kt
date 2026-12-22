@@ -28,7 +28,7 @@ class Detection(val lines: List<TextLine>, val textMask: Bitmap)
 sealed interface PageResult {
     data class Translated(val page: Bitmap, val stats: PageStats) : PageResult
     data class Skipped(val reason: String, val stats: PageStats) : PageResult
-    data class Failed(val reason: String) : PageResult
+    data class Failed(val reason: String, val cause: Throwable? = null) : PageResult
 }
 
 data class PageStats(val lines: Int, val regions: Int, val kept: Int,
