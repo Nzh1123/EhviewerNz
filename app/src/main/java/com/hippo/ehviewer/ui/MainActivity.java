@@ -1533,11 +1533,14 @@ public final class MainActivity extends StageActivity
             }
             return;
         }
-        if (!TextUtils.isEmpty(message)) {
+        if (result.failed) {
+            // Older unread galleries must not make a failed check look successful.
+            SpannableStringBuilder failure = new SpannableStringBuilder(message);
+            appendSubscriptionUpdateLine(failure,
+                    SubscriptionFailureMessage.format(getResources(), result.failures));
+            showTip(failure, BaseScene.LENGTH_LONG);
+        } else if (!TextUtils.isEmpty(message)) {
             showTip(message, BaseScene.LENGTH_LONG);
-        } else if (result.failed) {
-            showTip(R.string.subscription_updates_failed,
-                    BaseScene.LENGTH_SHORT);
         } else {
             showTip(R.string.subscription_updates_none,
                     BaseScene.LENGTH_SHORT);
@@ -1601,8 +1604,12 @@ public final class MainActivity extends StageActivity
      */
     public void showTip(CharSequence message, int length) {
         if (null != mDrawerLayout) {
-            Snackbar.make(mDrawerLayout, message,
-                    length == BaseScene.LENGTH_LONG ? 5000 : 3000).show();
+            Snackbar snackbar = Snackbar.make(mDrawerLayout, message,
+                    length == BaseScene.LENGTH_LONG ? 5000 : 3000);
+            // The default of two lines would cut off the reason below the update counts.
+            TextView text = snackbar.getView().findViewById(com.google.android.material.R.id.snackbar_text);
+            if (text != null) text.setMaxLines(6);
+            snackbar.show();
         } else {
             Toast.makeText(this, message,
                     length == BaseScene.LENGTH_LONG ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();

@@ -41,6 +41,9 @@
     <string name="subscription_updates_checking">正在检查订阅更新…</string>
     <string name="subscription_updates_none">订阅暂无更新</string>
     <string name="subscription_updates_failed">订阅更新检查失败</string>
+    <string name="subscription_updates_failed_separator">、</string>
+    <string name="subscription_updates_failed_more">%1$s 等 %2$d 个订阅</string>
+    <string name="subscription_updates_failed_sources">检查失败：%1$s（%2$s）</string>
     <string name="subscription_updates_rate_limited">网站暂时限制了访问，已停止检查订阅。请在约 %1$d 分钟后再试。</string>
     <string name="subscription_updates_already_checking">订阅更新检查正在进行</string>
     <string name="subscription_updates_no_sources">未启用订阅更新来源</string>

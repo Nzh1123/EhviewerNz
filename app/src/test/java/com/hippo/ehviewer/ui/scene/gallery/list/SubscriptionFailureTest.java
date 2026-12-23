@@ -311,6 +311,21 @@ public class SubscriptionFailureTest {
         assertNull(manager.getReusableCheckResult(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION));
     }
 
+    @Test public void resultNamesEveryFailedSource() {
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_EH, true);
+        addBookmarks(3);
+        bookmarks.get(1).name = null;
+        check(true);
+        fail(0, new EhException("eh"));
+        succeed(1, page(null, 100));
+        fail(2, new EhException("second"));
+        fail(3, new EhException("third"));
+        var failures = results.get(0).failures;
+        assertEquals(List.of(List.of(), List.of("keyword2"), List.of("bookmark 3")),
+                failures.stream().map(SubscriptionUpdateManager.SourceFailure::bookmarks).toList());
+        assertEquals("eh", failures.get(0).error().getMessage());
+    }
+
     @Test public void roundWithoutAnyLoadedSourceSavesNothing() {
         addBookmarks(2);
         check(true);

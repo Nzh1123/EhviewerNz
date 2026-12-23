@@ -1256,6 +1256,9 @@
     <string name="subscription_updates_already_checking">訂閱更新檢查正在進行</string>
     <string name="subscription_updates_checking">正在檢查訂閱更新…</string>
     <string name="subscription_updates_failed">訂閱更新檢查失敗</string>
+    <string name="subscription_updates_failed_separator">、</string>
+    <string name="subscription_updates_failed_more">%1$s 等 %2$d 個訂閱</string>
+    <string name="subscription_updates_failed_sources">檢查失敗：%1$s（%2$s）</string>
     <string name="subscription_updates_rate_limited">網站暫時限制了存取，已停止檢查訂閱。請在約 %1$d 分鐘後再試。</string>
     <string name="subscription_updates_no_sources">未啟用訂閱更新來源</string>
     <string name="subscription_updates_none">訂閱暫無更新</string>

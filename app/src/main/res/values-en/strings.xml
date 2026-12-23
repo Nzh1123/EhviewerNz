@@ -996,6 +996,9 @@
     <string name="subscription_updates_checking">Checking subscription updates…</string>
     <string name="subscription_updates_none">No subscription updates</string>
     <string name="subscription_updates_failed">Subscription update check failed</string>
+    <string name="subscription_updates_failed_separator">", "</string>
+    <string name="subscription_updates_failed_more">%1$s and others, %2$d in total</string>
+    <string name="subscription_updates_failed_sources">Could not check: %1$s (%2$s)</string>
     <string name="subscription_updates_rate_limited">The site is temporarily limiting requests, so the subscription check was stopped. Try again in about %1$d min.</string>
     <string name="subscription_updates_already_checking">A subscription update check is already running</string>
     <string name="subscription_updates_no_sources">No subscription update source is enabled</string>

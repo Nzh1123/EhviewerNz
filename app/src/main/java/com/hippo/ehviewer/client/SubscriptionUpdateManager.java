@@ -102,9 +102,20 @@ public final class SubscriptionUpdateManager {
         }
     }
 
+    /** A source which could not be checked. Without bookmarks it is the EH subscription. */
+    public record SourceFailure(List<String> bookmarks, Exception error) {
+        private static SourceFailure of(Source source) {
+            return new SourceFailure(source.plan == null ? List.of() : source.plan.getBookmarks().stream()
+                    .map(bookmark -> !TextUtils.isEmpty(bookmark.name) ? bookmark.name
+                            : String.valueOf(bookmark.keyword)).toList(), source.failure);
+        }
+    }
+
     public static final class CheckResult {
         public final boolean manual;
         public final boolean failed;
+        /** May be empty after a failure outside the sources, such as reading the bookmarks. */
+        public final List<SourceFailure> failures;
         public final int newEhCount;
         public final int newBookmarkCount;
         public final Snapshot snapshot;
@@ -112,7 +123,9 @@ public final class SubscriptionUpdateManager {
         @Nullable public final RateLimitedException rateLimit;
 
         CheckResult(boolean manual, boolean failed, int newEhCount,
-                    int newBookmarkCount, Snapshot snapshot, @Nullable RateLimitedException rateLimit) {
+                    int newBookmarkCount, Snapshot snapshot, @Nullable RateLimitedException rateLimit,
+                    List<SourceFailure> failures) {
+            this.failures = failures;
             this.manual = manual;
             this.failed = failed;
             this.newEhCount = newEhCount;
@@ -577,7 +590,8 @@ public final class SubscriptionUpdateManager {
         // A subscription may have been opened while this activity was stopped.
         listener.onSubscriptionUpdateCheckFinished(new CheckResult(result.manual, result.failed,
                 Math.min(result.newEhCount, snapshot.ehCount),
-                Math.min(result.newBookmarkCount, snapshot.bookmarkCount), snapshot, result.rateLimit));
+                Math.min(result.newBookmarkCount, snapshot.bookmarkCount), snapshot, result.rateLimit,
+                result.failures));
     }
 
     public boolean isChecking() {
@@ -1145,11 +1159,15 @@ public final class SubscriptionUpdateManager {
         boolean checkFailed = failed;
         boolean retrySoon = sources.stream().anyMatch(source -> source.failure != null
                 && SubscriptionRetry.isTransient(source.failure));
-        onMain(() -> finishCheck(generation, unreadGeneration, refreshed, recent, checkFailed, retrySoon, newEh, newBookmark));
+        List<SourceFailure> failures = sources.stream().filter(source -> source.failure != null)
+                .map(SourceFailure::of).toList();
+        onMain(() -> finishCheck(generation, unreadGeneration, refreshed, recent, checkFailed, failures, retrySoon,
+                newEh, newBookmark));
     }
 
     private void finishCheck(int generation, int unreadGeneration, @Nullable Unread unread,
-                             @Nullable RecentCheckResult completedRound, boolean failed, boolean retrySoon,
+                             @Nullable RecentCheckResult completedRound, boolean failed,
+                             List<SourceFailure> failures, boolean retrySoon,
                              Set<Long> newEh, Set<Long> newBookmark) {
         if (!canContinueCheck(generation)) return;
         if (completedRound != null && (!failed || !completedRound.displaySnapshots.isEmpty())) {
@@ -1173,7 +1191,7 @@ public final class SubscriptionUpdateManager {
         newEh.retainAll(currentUnread.eh);
         newBookmark.retainAll(currentUnread.bookmarks);
         CheckResult result = new CheckResult(mManual, failed, newEh.size(), newBookmark.size(),
-                getCachedSnapshot(), mRateLimit);
+                getCachedSnapshot(), mRateLimit, failures);
         mPendingCheckResult = result;
         mPendingCheckContext = mSearchContext;
         notifyStateChanged();

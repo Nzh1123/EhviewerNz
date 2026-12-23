@@ -1140,6 +1140,9 @@
     <string name="subscription_updates_already_checking">Comprobación de actualización de suscripción en curso</string>
     <string name="subscription_updates_checking">Buscando actualizaciones de suscripción...</string>
     <string name="subscription_updates_failed">Error en la verificación de actualización de la suscripción</string>
+    <string name="subscription_updates_failed_separator">", "</string>
+    <string name="subscription_updates_failed_more">%1$s y otras, %2$d en total</string>
+    <string name="subscription_updates_failed_sources">No se pudo comprobar: %1$s (%2$s)</string>
     <string name="subscription_updates_rate_limited">El sitio está limitando las solicitudes temporalmente, por lo que se detuvo la comprobación de suscripciones. Inténtalo en unos %1$d min.</string>
     <string name="subscription_updates_no_sources">Fuente de actualización de suscripción no habilitada</string>
     <string name="subscription_updates_none">Aún no hay actualizaciones para la suscripción</string>

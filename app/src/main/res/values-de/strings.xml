@@ -1071,6 +1071,9 @@
     <string name="subscription_updates_already_checking">Überprüfung der Abonnementaktualisierung läuft</string>
     <string name="subscription_updates_checking">Suche nach Abonnementaktualisierungen…</string>
     <string name="subscription_updates_failed">Die Prüfung der Abonnementaktualisierung ist fehlgeschlagen</string>
+    <string name="subscription_updates_failed_separator">", "</string>
+    <string name="subscription_updates_failed_more">%1$s und weitere, insgesamt %2$d</string>
+    <string name="subscription_updates_failed_sources">Nicht geprüft: %1$s (%2$s)</string>
     <string name="subscription_updates_rate_limited">Die Website begrenzt vorübergehend Anfragen, daher wurde die Abonnementprüfung beendet. In etwa %1$d Min. erneut versuchen.</string>
     <string name="subscription_updates_no_sources">Abonnementaktualisierungsquelle nicht aktiviert</string>
     <string name="subscription_updates_none">Noch keine Updates für das Abonnement</string>

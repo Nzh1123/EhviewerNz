@@ -1132,6 +1132,9 @@
     <string name="subscription_updates_already_checking">구독 업데이트 확인 중</string>
     <string name="subscription_updates_checking">구독 업데이트 확인 중…</string>
     <string name="subscription_updates_failed">구독 업데이트 확인 실패</string>
+    <string name="subscription_updates_failed_separator">", "</string>
+    <string name="subscription_updates_failed_more">%1$s 등 %2$d개</string>
+    <string name="subscription_updates_failed_sources">확인 실패: %1$s (%2$s)</string>
     <string name="subscription_updates_rate_limited">사이트에서 요청을 일시적으로 제한하여 구독 확인을 중지했습니다. 약 %1$d분 후에 다시 시도해 주세요.</string>
     <string name="subscription_updates_no_sources">구독 업데이트 소스가 활성화되지 않았습니다.</string>
     <string name="subscription_updates_none">아직 구독 업데이트가 없습니다.</string>

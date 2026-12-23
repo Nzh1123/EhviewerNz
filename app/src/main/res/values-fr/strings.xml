@@ -1066,6 +1066,9 @@
     <string name="subscription_updates_already_checking">Vérification de la mise à jour de l\'abonnement en cours</string>
     <string name="subscription_updates_checking">Vérification des mises à jour d\'abonnement…</string>
     <string name="subscription_updates_failed">Échec de la vérification de la mise à jour de l\'abonnement</string>
+    <string name="subscription_updates_failed_separator">", "</string>
+    <string name="subscription_updates_failed_more">%1$s et d\'autres, %2$d au total</string>
+    <string name="subscription_updates_failed_sources">Vérification impossible : %1$s (%2$s)</string>
     <string name="subscription_updates_rate_limited">Le site limite temporairement les requêtes : la vérification des abonnements a été arrêtée. Réessayez dans environ %1$d min.</string>
     <string name="subscription_updates_no_sources">Source de mise à jour de l\'abonnement non activée</string>
     <string name="subscription_updates_none">Aucune mise à jour pour l\'abonnement pour le moment</string>
