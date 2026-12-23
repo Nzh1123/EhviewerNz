@@ -195,6 +195,10 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 + "#rating=" + rating);
     }
 
+    private static boolean isWebsiteSubscription(String query) {
+        return query.startsWith("eh-subscription");
+    }
+
     /** Rows belong to the durable scope; callers may pass a full context key. */
     private static String durable(String scope) {
         return SubscriptionSearchContext.scopeOf(scope);
@@ -244,10 +248,13 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         /**
          * The checkpoint was made under other filters or search settings. Results older than its
          * newest gallery may only have become visible now, so this pass rebases the timeline:
-         * only later arrivals are new, and the progress itself is kept.
+         * only later arrivals are new, and the progress itself is kept. The same applies to an
+         * empty website subscription: a newly watched tag exposes its whole published history,
+         * whereas the first results of an empty bookmark really are what it was waiting for.
          */
         public boolean rebasing() {
-            return initialized && expectedConditions != null && !expectedConditions.equals(conditions);
+            return initialized && (expectedConditions != null && !expectedConditions.equals(conditions)
+                    || floor == 0 && isWebsiteSubscription(query));
         }
 
         public boolean isNew(GalleryInfo gallery) {
@@ -624,10 +631,14 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             // Never replace a completed newer checkpoint with a stale browsing response.
             if (replaceCheckpoint) {
                 if (pass.complete()) state.put("checked", version);
-                state.put("initialized", 1); state.put("head", Math.max(current.head, pass.head));
                 // In a merged request, a child with no matches at EOF is an initialized empty
                 // query, even when other children supplied a nonzero raw tail timestamp.
-                state.put("floor", pass.exhausted && pass.raw.isEmpty() && progress.savedRaw.isEmpty() ? 0 : pass.floor);
+                boolean empty = pass.exhausted && pass.raw.isEmpty() && progress.savedRaw.isEmpty();
+                // Without a newest gallery, the time of this check separates old results from later ones.
+                long head = empty && isWebsiteSubscription(pass.baseline.query)
+                        ? System.currentTimeMillis() / 60000L : pass.head;
+                state.put("initialized", 1); state.put("head", Math.max(current.head, head));
+                state.put("floor", empty ? 0 : pass.floor);
                 state.put("complete", pass.complete() ? 1 : 0);
                 state.put("exhausted", pass.exhausted ? 1 : 0);
                 // The new checkpoint is interpreted under the conditions its results were fetched with.

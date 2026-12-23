@@ -295,6 +295,43 @@ public class SearchUpdateStoreTest {
         p.observe(List.of(gallery(4,4)),List.of(gallery(4,4)),gallery(4,4).posted,false);
         assertEquals(Set.of(5L,4L),p.newGids());
     }
+    @Test public void firstWatchedTagStartsFromItsNewestPageInsteadOfItsWholeHistory() {
+        String eh = "eh-subscription";
+        long now = System.currentTimeMillis() / 60000L;
+        store.commit(page(eh, List.of()), false);
+        assertTrue(read(eh).initialized);
+        GalleryInfo arrived = published(300, now + 1);
+        SearchUpdateStore.Pass p = pass(eh);
+        p.observe(List.of(arrived, published(200, now - 100)), List.of(arrived, published(200, now - 100)),
+                published(200, now - 100).posted, true, Set.of());
+        assertFalse(p.complete());
+        p.observe(List.of(published(199, now - 200)), List.of(published(199, now - 200)),
+                published(199, now - 200).posted, true, Set.of());
+        assertTrue("Older pages were published before the tag was watched", p.complete());
+        assertEquals(Set.of(300L), p.newGids());
+        store.commit(p, false);
+        assertFalse(read(eh).rebasing());
+        assertEquals(Set.of(300L), read(eh).unread());
+    }
+    @Test public void emptySubscriptionSavedByAnOlderVersionRecoversWithoutUnreadHistory() {
+        String eh = "eh-subscription";
+        store.commit(page(eh, List.of()), false);
+        store.getWritableDatabase().execSQL("UPDATE queries SET head=0"); // Older versions stored no check time.
+        SearchUpdateStore.Pass p = pass(eh);
+        p.observe(rows(50), rows(50), gallery(50, 50).posted, true, Set.of());
+        p.observe(rows(40), rows(40), gallery(40, 40).posted, true, Set.of());
+        assertTrue(p.complete());
+        assertTrue(p.newGids().isEmpty());
+        store.commit(p, false);
+        assertFalse(read(eh).rebasing());
+    }
+    private static GalleryInfo published(long gid, long epochMinute) {
+        GalleryInfo gallery = new GalleryInfo();
+        gallery.gid = gid;
+        gallery.posted = java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", java.util.Locale.US)
+                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochSecond(epochMinute * 60));
+        return gallery;
+    }
     @Test public void incompleteCheckDoesNotCommitOrLoseDiscoveries() {
         seed("a");long version=read("a").version;
         SearchUpdateStore.Pass p=pass("a");

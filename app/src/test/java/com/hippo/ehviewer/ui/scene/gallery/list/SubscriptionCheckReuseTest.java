@@ -967,6 +967,21 @@ public class SubscriptionCheckReuseTest {
         assertEquals(java.util.Set.of(110L, 120L), manager.getUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION));
     }
 
+    @Test public void watchingTheFirstTagDoesNotScanItsWholeHistory() {
+        start(true);
+        var none = new GalleryListParser.Result();
+        none.noWatchedTags = true;
+        succeed(0, none);
+        assertFalse(manager.isChecking());
+        start(true);
+        String next = "https://e-hentai.org/watched?next=";
+        succeed(1, datedPage(100, "2026-09-20 00:10", next + 100));
+        succeed(2, datedPage(90, "2026-09-20 00:05", next + 90));
+        assertFalse(manager.isChecking());
+        assertEquals(3, requests.size());
+        assertTrue(manager.getUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION).isEmpty());
+    }
+
     @Test public void failedSourceDoesNotSeedPublicationProgress() {
         start(true);
         requests.get(0).getCallback().onFailure(new IllegalArgumentException("invalid query"));
