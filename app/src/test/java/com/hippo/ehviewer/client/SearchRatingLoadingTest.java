@@ -410,6 +410,21 @@ public class SearchRatingLoadingTest {
         assertTrue(result.galleryInfoList.isEmpty());
     }
 
+    @Test public void onlySubscriptionPagesUseTheShortCallBudget() throws Throwable {
+        java.util.List<Long> budgets = new java.util.ArrayList<>();
+        OkHttpClient.Builder builder = client(false).newBuilder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS);
+        builder.interceptors().add(0, chain -> {
+            budgets.add(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(chain.call().timeout().timeoutNanos()));
+            return chain.proceed(chain.request());
+        });
+        OkHttpClient network = builder.build();
+        for (boolean subscription : new boolean[]{true, false}) {
+            EhEngine.getGalleryListHtml(null, network, FIRST, ListUrlBuilder.MODE_NORMAL, subscription);
+        }
+        assertEquals(java.util.List.of(12000L, 60000L), budgets);
+        assertEquals("A slow page is retried, never requested twice at once", 2, listRequests.get());
+    }
+
     @Test public void utcApiMetadataKeepsTheUnfilteredPublicationBoundary() throws Throwable {
         java.util.TimeZone original = java.util.TimeZone.getDefault();
         try {

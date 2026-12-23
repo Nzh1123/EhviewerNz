@@ -79,6 +79,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -102,6 +103,7 @@ public class EhEngine {
 
     private static final String TAG = EhEngine.class.getSimpleName();
     private static final SubscriptionMetadataCache SUBSCRIPTION_METADATA = new SubscriptionMetadataCache();
+    private static final int SUBSCRIPTION_CALL_TIMEOUT_MS = 12000;
 
     private static final String SAD_PANDA_DISPOSITION = "inline; filename=\"sadpanda.jpg\"";
     private static final String SAD_PANDA_TYPE = "image/gif";
@@ -353,7 +355,7 @@ public class EhEngine {
             boolean requireUploader, int minRatingHundredths, boolean allowExtraPage,
             @Nullable List<GalleryInfo> previousPopular, @Nullable GallerySeenState checkCursor,
             boolean prepareSubscriptionDisplay) throws Throwable {
-        if (subscriptionSearch) okHttpClient = SubscriptionPageCall.boundedClient(okHttpClient);
+        if (subscriptionSearch) okHttpClient = subscriptionClient(okHttpClient);
         GalleryListParser.Result result = getGalleryListPage(task, okHttpClient, url, mode,
                 subscriptionSearch, requireUploader, minRatingHundredths, checkCursor,
                 prepareSubscriptionDisplay);
@@ -442,17 +444,22 @@ public class EhEngine {
         return result;
     }
 
+    /** A stalled subscription page must fail early enough for its retry to be useful. */
+    private static OkHttpClient subscriptionClient(OkHttpClient client) {
+        int timeout = client.callTimeoutMillis();
+        return timeout > 0 && timeout <= SUBSCRIPTION_CALL_TIMEOUT_MS ? client : client.newBuilder()
+                .callTimeout(SUBSCRIPTION_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS).build();
+    }
+
     /** HTML/cursors are available before any required gdata enrichment starts. */
     public static GalleryListParser.Result getGalleryListHtml(@Nullable EhClient.Task task,
             OkHttpClient okHttpClient, String url, int mode, boolean subscriptionSearch) throws Throwable {
         if (subscriptionSearch || SearchRating.isClientOnlyMode(mode)) url = SearchRating.withoutServerFilter(url);
-        if (subscriptionSearch) okHttpClient = SubscriptionPageCall.boundedClient(okHttpClient);
+        if (subscriptionSearch) okHttpClient = subscriptionClient(okHttpClient);
         String referer = EhUrl.getReferer();
         Log.d(TAG, url);
         Request request = new EhRequestBuilder(url, referer).build();
-        Call call = subscriptionSearch && (task == null || !task.usesGalleryBudget())
-                ? new SubscriptionPageCall(okHttpClient, request)
-                : okHttpClient.newCall(request);
+        Call call = okHttpClient.newCall(request);
 
         // Put call
         if (null != task) {
@@ -504,7 +511,7 @@ public class EhEngine {
             boolean requireUploader, int minRatingHundredths) throws Throwable {
         GalleryListParser.Result result = new GalleryListParser.Result();
         result.galleryInfoList = SubscriptionGallerySnapshot.copy(rawGalleries);
-        prepareGalleryList(task, SubscriptionPageCall.boundedClient(client), url, ListUrlBuilder.MODE_NORMAL, result, SubscriptionSearchContext.key(),
+        prepareGalleryList(task, subscriptionClient(client), url, ListUrlBuilder.MODE_NORMAL, result, SubscriptionSearchContext.key(),
                 requireUploader, minRatingHundredths, false);
         return result;
     }

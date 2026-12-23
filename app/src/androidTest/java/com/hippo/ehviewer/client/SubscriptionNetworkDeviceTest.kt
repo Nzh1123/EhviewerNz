@@ -10,7 +10,6 @@ import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -18,12 +17,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.net.InetAddress
-import java.net.Proxy
-import java.net.ServerSocket
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -38,68 +33,7 @@ class SubscriptionNetworkDeviceTest {
             .writeText("${SystemClock.elapsedRealtime()} $value")
     }
 
-    @Test fun refreshesStalledBodyOnDevice() {
-        assumeTrue("Pass testSubscriptionNetwork=1 to run transport diagnostics",
-            InstrumentationRegistry.getArguments().getString("testSubscriptionNetwork") == "1")
-        phase("controlled:start")
-        val server = ServerSocket(0, 2, InetAddress.getByName("127.0.0.1"))
-        server.soTimeout = 8000
-        val workers = Executors.newCachedThreadPool()
-        val originalClosed = CountDownLatch(1)
-        val requests = AtomicInteger()
-        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
-            .connectTimeout(2, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
-        val html = "<html><div class=\"itg\">refreshed</div></html>"
-        workers.submit {
-            repeat(2) {
-                val socket = server.accept()
-                val number = requests.incrementAndGet()
-                workers.submit {
-                    socket.use {
-                        socket.soTimeout = 8000
-                        val input = socket.getInputStream().bufferedReader()
-                        while (!input.readLine().isNullOrEmpty()) { }
-                        val output = socket.getOutputStream()
-                        output.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n" +
-                            "Content-Length: ${html.toByteArray().size}\r\nConnection: close\r\n\r\n").toByteArray())
-                        output.flush()
-                        if (number == 1) {
-                            try { input.read() } finally { originalClosed.countDown() }
-                        } else {
-                            output.write(html.toByteArray())
-                            output.flush()
-                        }
-                    }
-                }
-            }
-        }
-        val started = SystemClock.elapsedRealtime()
-        try {
-            val call = SubscriptionPageCall(client, Request.Builder()
-                .url("http://127.0.0.1:${server.localPort}/search").build())
-            call.execute().use { assertEquals(html, requireNotNull(it.body()).string()) }
-            phase("controlled:response")
-            val elapsed = SystemClock.elapsedRealtime() - started
-            assertEquals(2, requests.get())
-            assertFalse("Internal cancellation is not user cancellation", call.isCanceled)
-            assertTrue("Original socket must close when the refresh wins", originalClosed.await(2, TimeUnit.SECONDS))
-            assertTrue("Must refresh after the production delay", elapsed >= 2500)
-            assertTrue("Must finish before the stalled original", elapsed < 7000)
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
-            File(context.getExternalFilesDir(null), "subscription-refresh-device-report.json").writeText(
-                JSONObject().put("elapsedMs", elapsed).put("requests", requests.get())
-                    .put("originalClosed", true).put("success", true).toString(2))
-        } finally {
-            server.close()
-            workers.shutdownNow()
-            workers.awaitTermination(2, TimeUnit.SECONDS)
-            phase("controlled:evict")
-            client.connectionPool().evictAll()
-            phase("controlled:done")
-        }
-    }
-
-    @Test fun fetchSavedSubscriptionsWithBoundedRefresh() {
+    @Test fun fetchSavedSubscriptions() {
         assumeTrue("Pass testSubscriptionNetwork=1 to access the live site",
             InstrumentationRegistry.getArguments().getString("testSubscriptionNetwork") == "1")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -113,6 +47,7 @@ class SubscriptionNetworkDeviceTest {
         val stopped = AtomicBoolean()
         phase("live:client")
         val client = EhApplication.getOkHttpClient(context).newBuilder().cache(null)
+            .callTimeout(12, TimeUnit.SECONDS)
             .eventListener(object : EventListener() {
                 override fun callStart(call: Call) { requests.incrementAndGet() }
                 override fun secureConnectStart(call: Call) { handshakes.incrementAndGet() }
@@ -132,7 +67,7 @@ class SubscriptionNetworkDeviceTest {
                 if (!stopped.get()) {
                     try {
                         val request = EhRequestBuilder(plan.createBuilder().buildWithoutRatingFilter(), EhUrl.getReferer()).build()
-                        SubscriptionPageCall(client, request).execute().use { response ->
+                        client.newCall(request).execute().use { response ->
                             val body = requireNotNull(response.body()).string()
                             val lower = body.lowercase()
                             val limited = response.code() in listOf(429, 509) ||
