@@ -92,6 +92,7 @@ public final class SubscriptionDisplaySnapshot {
             int best = -1, unknown = -1;
             for (int i = 0; i < selected.size(); i++) {
                 RecentCheckSource page = selected.get(i);
+                if (page.failed) continue; // Its unknown galleries must not hold back the loaded ones.
                 if (positions[i] < page.galleryInfoList.size()) {
                     GalleryInfo gallery = page.galleryInfoList.get(positions[i]);
                     if (best < 0 || compare(gallery, selected.get(best).galleryInfoList.get(positions[best])) > 0) best = i;
@@ -128,6 +129,9 @@ public final class SubscriptionDisplaySnapshot {
         int date = (a == null ? "" : a).compareTo(b == null ? "" : b);
         return date != 0 ? date : Long.compare(agid, bgid);
     }
+
+    /** The list lacks a source whose query was rejected, so it must not look complete. */
+    public boolean hasFailedSources() { return cursors.stream().anyMatch(cursor -> cursor.page.failed); }
 
     public Set<Long> unreadGids() {
         Set<Long> result = new HashSet<>();

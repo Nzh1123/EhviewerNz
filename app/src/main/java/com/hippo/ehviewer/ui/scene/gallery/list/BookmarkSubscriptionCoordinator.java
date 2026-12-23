@@ -375,7 +375,7 @@ final class BookmarkSubscriptionCoordinator {
             mListener.onBookmarkSubscriptionBatch(taskId,
                     SubscriptionGallerySnapshot.copy(com.hippo.ehviewer.Settings.getShowViewedGalleries()
                             ? snapshot.galleries : snapshot.chronologicalGalleries),
-                    snapshot.hasMore, true, snapshot.cursors.isEmpty(), false);
+                    snapshot.hasMore, true, snapshot.cursors.isEmpty(), snapshot.hasFailedSources());
             return;
         }
         mCompletedCheckOnly = completedCheckOnly;
@@ -414,11 +414,13 @@ final class BookmarkSubscriptionCoordinator {
         }
 
         if (completedCheckOnly) {
-            mMissingInitialSources = mSources.removeIf(source -> {
+            for (Source source : mSources) {
                 var cached = findCachedSource(recentResult, source);
-                return cached == null || cached.requiresDisplayPreparation;
-            });
-            for (int i = 0; i < mSources.size(); i++) mSources.get(i).id = i;
+                // The finished check is shown as it is. Continuing the list requests what it lacks.
+                if (cached == null || cached.requiresDisplayPreparation) markFirstPageMissing(source);
+            }
+            mMissingInitialSources = mSources.stream().anyMatch(source -> source.firstPageMissing);
+            if (mSources.stream().allMatch(source -> source.firstPageMissing)) mSources.clear();
         }
 
         if (mSources.isEmpty()) {
@@ -432,9 +434,10 @@ final class BookmarkSubscriptionCoordinator {
             return;
         }
 
-        mInitialRequestsRemaining = mSources.size();
+        mInitialRequestsRemaining = (int) mSources.stream().filter(source -> !source.firstPageMissing).count();
         List<Runnable> cachedPages = new ArrayList<>();
         for (Source source : mSources) {
+            if (source.firstPageMissing) continue;
             SubscriptionUpdateManager.RecentCheckSource cachedSource =
                     findCachedSource(recentResult, source);
             if (cachedSource != null) {
@@ -455,6 +458,11 @@ final class BookmarkSubscriptionCoordinator {
         pumpRequests();
     }
 
+    private static void markFirstPageMissing(Source source) {
+        source.pageFailed = true;
+        source.firstPageMissing = true;
+    }
+
     private void restoreSources() {
         if (mRestoredSnapshot == null || !mSources.isEmpty()) return;
         for (SubscriptionDisplaySnapshot.Cursor cursor : mRestoredSnapshot.cursors) {
@@ -466,6 +474,7 @@ final class BookmarkSubscriptionCoordinator {
             source.hasBoundary = page.hasBoundary; source.exhausted = page.exhausted;
             source.buffer.addAll(SubscriptionGallerySnapshot.copy(page.galleryInfoList));
             source.bufferIndex = cursor.position();
+            if (page.failed) markFirstPageMissing(source);
             recordSourceGalleries(source, source.buffer);
             mSources.add(source);
         }

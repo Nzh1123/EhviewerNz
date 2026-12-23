@@ -565,7 +565,7 @@ public class SubscriptionCheckReuseTest {
     @Test public void partiallySuccessfulFirstRoundDoesNotPublishAReusableSnapshot() {
         enableBookmark(); start(true);
         succeed(0, page(200, null));
-        requests.get(1).getCallback().onFailure(new IllegalArgumentException("invalid query"));
+        requests.get(1).getCallback().onFailure(limited());
         assertFalse(manager.isChecking());
         assertNull(manager.getReusableCheckResult(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION));
         assertNull(manager.getReusableCheckResult(ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION));
@@ -783,6 +783,11 @@ public class SubscriptionCheckReuseTest {
         assertTrue(manager.getUnreadGalleryGids(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION).isEmpty());
         start(true);
         for (int i = 4; i < 6; i++) assertEquals(350, requests.get(i).getArgs()[4]);
+    }
+
+    /** A temporary failure which is not retried within the round. */
+    private static Exception limited() {
+        return new com.hippo.ehviewer.client.exception.RateLimitedException("limited", 0);
     }
 
     private void seedEh(List<GalleryInfo> galleries) {
@@ -1122,10 +1127,13 @@ public class SubscriptionCheckReuseTest {
         start(true);
         assertTrue(manager.awaitCurrentCheck(delivered::add));
         succeed(2, page(300, null));
-        requests.get(3).getCallback().onFailure(new IllegalArgumentException("bad query"));
+        requests.get(3).getCallback().onFailure(limited());
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(1, delivered.size());
-        assertNull(delivered.get(0));
+        // Waiting pages see what this round did load, but it cannot replace the complete list.
+        assertTrue(delivered.get(0).hasCheckedResultForMode(ListUrlBuilder.MODE_SUBSCRIPTION));
+        assertFalse(delivered.get(0).hasCheckedResultForMode(ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION));
+        assertNull(delivered.get(0).displaySnapshot(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION));
         assertSame(previous, manager.getReusableCheckResult(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION)
                 .displaySnapshot(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION));
         start(true);
@@ -1264,7 +1272,7 @@ public class SubscriptionCheckReuseTest {
         newer.rawTailPosted = older.rawTailPosted;
         newer.rawTailGid = older.rawTailGid;
         succeed(3, newer);
-        requests.get(4).getCallback().onFailure(new IllegalArgumentException("bad query"));
+        requests.get(4).getCallback().onFailure(limited());
         assertFalse(manager.isChecking());
         assertEquals(Set.of(150L, 200L, 300L), manager.getUnreadGalleryGids(mode));
 

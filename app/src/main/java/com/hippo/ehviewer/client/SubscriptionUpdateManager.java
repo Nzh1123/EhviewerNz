@@ -144,6 +144,8 @@ public final class SubscriptionUpdateManager {
         public final long boundaryGid;
         public final boolean hasBoundary;
         public final boolean exhausted;
+        /** No first page was loaded. The list says so and requests it again when it continues. */
+        public final boolean failed;
         public final long completedRealtime;
         public final long completedTimeMillis;
         private final long startedRealtime;
@@ -155,7 +157,7 @@ public final class SubscriptionUpdateManager {
 
         private RecentCheckSource(ListUrlBuilder builder, @Nullable BookmarkSubscriptionPlanner.Source plan,
                 GalleryListParser.Result page, int rating, long started,
-                boolean hasBoundary, boolean exhausted) {
+                boolean hasBoundary, boolean exhausted, boolean failed) {
             completedRealtime = SystemClock.elapsedRealtime();
             completedTimeMillis = System.currentTimeMillis();
             startedRealtime = started;
@@ -182,6 +184,14 @@ public final class SubscriptionUpdateManager {
             boundaryGid = page.rawTailGid;
             this.hasBoundary = hasBoundary;
             this.exhausted = exhausted;
+            this.failed = failed;
+        }
+
+        private static RecentCheckSource failed(ListUrlBuilder builder,
+                @Nullable BookmarkSubscriptionPlanner.Source plan, int ratingMinimumHundredths) {
+            ListUrlBuilder first = builder.clone(); first.setPageIndex(0);
+            return new RecentCheckSource(first, plan, new GalleryListParser.Result(), ratingMinimumHundredths,
+                    SystemClock.elapsedRealtime(), false, false, true);
         }
 
         private static QuickSearch copyBookmark(QuickSearch bookmark) {
@@ -219,7 +229,7 @@ public final class SubscriptionUpdateManager {
             boolean exhausted = TextUtils.isEmpty(page.nextHref)
                     && !(page.pages > 0 && builder.getPageIndex() + 1 < page.pages);
             return new RecentCheckSource(builder, plan, page, ratingMinimumHundredths, startedRealtime,
-                    page.rawResultCount > 0, exhausted);
+                    page.rawResultCount > 0, exhausted, false);
         }
 
         boolean sameSource(RecentCheckSource other) {
@@ -254,6 +264,7 @@ public final class SubscriptionUpdateManager {
             boundaryGid = saved.getLongValue("boundaryGid");
             hasBoundary = saved.getBooleanValue("hasBoundary");
             exhausted = saved.getBooleanValue("exhausted");
+            failed = saved.getBooleanValue("failed");
             completedTimeMillis = saved.getLongValue("completed");
             startedTimeMillis = saved.getLongValue("started");
             long now = System.currentTimeMillis(), elapsed = SystemClock.elapsedRealtime();
@@ -276,6 +287,7 @@ public final class SubscriptionUpdateManager {
             saved.put("pageIndex", pageIndex); saved.put("bookmarks", mBookmarks);
             saved.put("boundaryPosted", boundaryPosted); saved.put("boundaryGid", boundaryGid);
             saved.put("hasBoundary", hasBoundary); saved.put("exhausted", exhausted);
+            if (failed) saved.put("failed", true);
             saved.put("completed", completedTimeMillis); saved.put("started", startedTimeMillis);
             return saved;
         }
@@ -328,6 +340,7 @@ public final class SubscriptionUpdateManager {
             boundaryGid = source.boundaryGid;
             hasBoundary = source.hasBoundary;
             exhausted = source.exhausted;
+            failed = source.failed;
             completedRealtime = source.completedRealtime;
             completedTimeMillis = source.completedTimeMillis;
             startedRealtime = source.startedRealtime;
@@ -345,7 +358,7 @@ public final class SubscriptionUpdateManager {
             page.nextHref = nextHref;
             ListUrlBuilder cursorBuilder = builder.clone(); cursorBuilder.setPageIndex(pageIndex);
             return new RecentCheckSource(cursorBuilder, plan, page, ratingMinimumHundredths,
-                    SystemClock.elapsedRealtime(), hasBoundary, exhausted);
+                    SystemClock.elapsedRealtime(), hasBoundary, exhausted, false);
         }
 
         public GalleryListParser.Result asPageResult() {
@@ -1096,16 +1109,19 @@ public final class SubscriptionUpdateManager {
         int unreadGeneration = ++mUnreadGeneration;
         String scope = mSearchContext, displayKey = mCheckDisplayKey;
         boolean ehEnabled = mEhEnabled, bookmarkEnabled = mBookmarkEnabled;
-        boolean failed = mBookmarkPreparationFailed || mSources.stream().anyMatch(source -> !source.successful);
+        boolean bookmarksPlanned = !mBookmarkPreparationFailed;
+        boolean failed = !bookmarksPlanned || mSources.stream().anyMatch(source -> !source.successful);
         List<Source> sources = List.copyOf(mSources);
         // The worker owns the completed scan until it has built the smaller result.
         mSources.clear();
         EhApplication.getSearchHistoryExecutor().execute(() -> finishCheckInBackground(
-                generation, unreadGeneration, scope, displayKey, ehEnabled, bookmarkEnabled, failed, sources));
+                generation, unreadGeneration, scope, displayKey, ehEnabled, bookmarkEnabled, bookmarksPlanned,
+                failed, sources));
     }
 
     private void finishCheckInBackground(int generation, int unreadGeneration, String scope, String displayKey,
-            boolean ehEnabled, boolean bookmarkEnabled, boolean sourceFailed, List<Source> sources) {
+            boolean ehEnabled, boolean bookmarkEnabled, boolean bookmarksPlanned, boolean sourceFailed,
+            List<Source> sources) {
         if (generation != mGeneration) return;
         Set<Long> newEh = new HashSet<>(), newBookmark = new HashSet<>();
         RecentCheckResult completedRound = null;
@@ -1115,7 +1131,10 @@ public final class SubscriptionUpdateManager {
             for (Source source : sources) if (source.successful) {
                 (source.group == Group.EH ? newEh : newBookmark).addAll(source.session.newGids());
             }
-            if (!failed) completedRound = buildRecentCheckResult(sources, scope, displayKey, ehEnabled, bookmarkEnabled);
+            if (!failed || sources.stream().anyMatch(source -> source.firstPage != null)) {
+                completedRound = buildRecentCheckResult(sources, scope, displayKey, ehEnabled, bookmarkEnabled,
+                        bookmarksPlanned);
+            }
             unread = readUnread(scope);
         } catch (RuntimeException error) {
             failed = true;
@@ -1133,7 +1152,7 @@ public final class SubscriptionUpdateManager {
                              @Nullable RecentCheckResult completedRound, boolean failed, boolean retrySoon,
                              Set<Long> newEh, Set<Long> newBookmark) {
         if (!canContinueCheck(generation)) return;
-        if (completedRound != null) {
+        if (completedRound != null && (!failed || !completedRound.displaySnapshots.isEmpty())) {
             mResultStore.recordSnapshots(mSearchContext, mCheckDisplayKey, completedRound.sources,
                     new ArrayList<>(completedRound.displaySnapshots.values()));
         }
@@ -1161,27 +1180,46 @@ public final class SubscriptionUpdateManager {
         dispatchPendingCheckResult(result.snapshot);
     }
 
+    /**
+     * Failed sources do not hide the pages of the others. A list is saved without a source only when the
+     * site rejects its query, as that would block every later list too. After a temporary failure the
+     * saved list stays, since the next check can replace it completely.
+     */
     private static RecentCheckResult buildRecentCheckResult(List<Source> checkedSources, String scope,
-            String displayKey, boolean ehEnabled, boolean bookmarkEnabled) {
-        ArrayList<RecentCheckSource> sources = new ArrayList<>();
+            String displayKey, boolean ehEnabled, boolean bookmarkEnabled, boolean bookmarksPlanned) {
+        ArrayList<RecentCheckSource> sources = new ArrayList<>(), listed = new ArrayList<>();
         Set<Long> unread = new HashSet<>(), bookmarkUnread = new HashSet<>();
+        boolean ehSettled = true, bookmarksSettled = bookmarksPlanned;
         for (Source source : checkedSources) {
-            if (source.firstPage != null) sources.add(source.firstPage);
+            if (source.firstPage != null) {
+                sources.add(source.firstPage);
+                listed.add(source.firstPage);
+            } else {
+                listed.add(RecentCheckSource.failed(source.builder, source.plan, source.ratingMinimumHundredths));
+                boolean rejected = source.session != null && source.failure != null
+                        && !(source.failure instanceof RateLimitedException)
+                        && !SubscriptionRetry.isTransient(source.failure);
+                if (source.group == Group.EH) ehSettled = rejected;
+                else bookmarksSettled &= rejected;
+            }
+            if (source.session == null) continue;
             Set<Long> sourceUnread = source.session.displayNewGids();
             unread.addAll(sourceUnread);
             if (source.plan != null) bookmarkUnread.addAll(sourceUnread);
         }
         // Waiting pages receive this round only. The store retains earlier snapshots for explicit reuse.
         RecentCheckResult completedRound = new RecentCheckResult(sources, scope, displayKey, true);
-        if (bookmarkEnabled) {
+        if (bookmarkEnabled && bookmarksSettled && (sources.stream().anyMatch(page -> !page.isEhSubscription())
+                || listed.stream().allMatch(RecentCheckSource::isEhSubscription))) {
             int mode = ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION;
             completedRound.displaySnapshots.put(mode,
-                    SubscriptionDisplaySnapshot.merge(mode, sources, bookmarkUnread, scope));
+                    SubscriptionDisplaySnapshot.merge(mode, listed, bookmarkUnread, scope));
         }
         // An unchecked source cannot silently disappear from a new global snapshot.
-        if (ehEnabled && (bookmarkEnabled || EhDB.getSubscribedQuickSearch().isEmpty())) {
+        if (ehEnabled && ehSettled && bookmarksSettled
+                && (bookmarkEnabled || EhDB.getSubscribedQuickSearch().isEmpty())) {
             int mode = ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION;
-            completedRound.displaySnapshots.put(mode, SubscriptionDisplaySnapshot.merge(mode, sources, unread, scope));
+            completedRound.displaySnapshots.put(mode, SubscriptionDisplaySnapshot.merge(mode, listed, unread, scope));
         }
         return completedRound;
     }

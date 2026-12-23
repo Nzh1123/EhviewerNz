@@ -238,6 +238,90 @@ public class SubscriptionFailureTest {
         coordinator.cancel();
     }
 
+    private SubscriptionUpdateManager.RecentCheckResult saved() {
+        return manager.getReusableCheckResult(ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION);
+    }
+
+    @Test public void oneFailedSourceDoesNotHideTheOthersFromAWaitingList() {
+        addBookmarks(3);
+        check(false);
+        List<SubscriptionUpdateManager.RecentCheckResult> delivered = new ArrayList<>();
+        assertTrue(manager.awaitCurrentCheck(delivered::add));
+        succeed(0, page(null, 100));
+        succeed(1, page(null, 99));
+        failOffline(2);
+        assertFalse(manager.isChecking());
+        assertEquals(1, delivered.size());
+        assertNull("A connection problem must not become the saved list", saved());
+
+        var coordinator = coordinator();
+        int before = requests.size();
+        coordinator.refresh(1, bookmarks, false, delivered.get(0), 0, true);
+        idle();
+        assertEquals(before, requests.size());
+        assertEquals(List.of("[100] more partial"), events);
+        coordinator.loadMore(2, 0);
+        idle();
+        assertEquals("[99] more", events.get(1));
+        assertEquals("Only the missing source is requested", before + 1, requests.size());
+        succeed(before, page(null, 98));
+        coordinator.loadMore(3, 0);
+        idle();
+        assertEquals("[98]", events.get(2));
+        coordinator.cancel();
+    }
+
+    @Test public void rejectedBookmarkDoesNotKeepTheSavedListFromUpdating() throws Exception {
+        addBookmarks(2);
+        check(true);
+        succeed(0, page(null, 100));
+        succeed(1, page(null, 99));
+        assertFalse(saved().displaySnapshot(ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION).hasFailedSources());
+        check(true);
+        succeed(2, page(null, 200, 100));
+        fail(3, new EhException("parse error"));
+        flushResultWrites();
+        createManager();
+        var snapshot = saved().displaySnapshot(ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION);
+        assertTrue(snapshot.hasFailedSources());
+        assertEquals(2, snapshot.cursors.size());
+
+        // The reopened list says that a source is missing and requests only that one again.
+        var coordinator = coordinator();
+        coordinator.refresh(1, List.of(), false, saved());
+        assertEquals(List.of("[200, 100] more partial"), events);
+        assertEquals(4, requests.size());
+        coordinator.loadMore(2, 0);
+        idle();
+        assertEquals(5, requests.size());
+        assertEquals(requests.get(3).getArgs()[0], requests.get(4).getArgs()[0]);
+        succeed(4, page(null, 99));
+        assertEquals("[99]", events.get(1));
+        coordinator.cancel();
+    }
+
+    @Test public void failedEhSubscriptionDoesNotKeepTheBookmarkListFromUpdating() {
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_EH, true);
+        addBookmarks(1);
+        check(true);
+        failOffline(0);
+        succeed(1, page(null, 100));
+        assertFalse(manager.isChecking());
+        assertNotNull(saved());
+        assertNull(manager.getReusableCheckResult(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION));
+    }
+
+    @Test public void roundWithoutAnyLoadedSourceSavesNothing() {
+        addBookmarks(2);
+        check(true);
+        List<SubscriptionUpdateManager.RecentCheckResult> delivered = new ArrayList<>();
+        assertTrue(manager.awaitCurrentCheck(delivered::add));
+        fail(0, new EhException("parse error"));
+        fail(1, new EhException("parse error"));
+        assertEquals(java.util.Collections.singletonList(null), delivered);
+        assertNull(saved());
+    }
+
     @Test public void failedFirstPageJoinsTheListWithTheNextLoad() {
         addBookmarks(3);
         var coordinator = coordinator();
