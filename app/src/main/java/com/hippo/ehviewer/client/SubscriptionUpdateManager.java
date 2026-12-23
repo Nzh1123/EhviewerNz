@@ -500,8 +500,8 @@ public final class SubscriptionUpdateManager {
     private int mUnreadGeneration;
     private int mAppliedUnreadGeneration;
 
-    private record Unread(Set<Long> eh, Set<Long> bookmarks, Set<Long> global) {
-        private static final Unread EMPTY = new Unread(Set.of(), Set.of(), Set.of());
+    private record Unread(Set<Long> eh, Set<Long> bookmarks, Set<Long> global, Map<Long, Integer> bookmarkCounts) {
+        private static final Unread EMPTY = new Unread(Set.of(), Set.of(), Set.of(), Collections.emptyMap());
 
         Set<Long> forMode(int mode, boolean includeGlobal) {
             Set<Long> ids = switch (mode) {
@@ -778,6 +778,12 @@ public final class SubscriptionUpdateManager {
         return unreadForMode(cachedUnread(), mode);
     }
 
+    /** Unread galleries by bookmark ID, without the bookmarks that have none. Bookmarks sharing a gallery
+     * each count it, so these may add up to more than the number in the sidebar. */
+    public Map<Long, Integer> getCachedBookmarkUnreadCounts() {
+        return Settings.getAutoSubscriptionUpdatesBookmark() ? cachedUnread().bookmarkCounts : Collections.emptyMap();
+    }
+
     public Set<Long> loadUnreadGalleryGids(String scope, int mode) {
         return unreadForMode(readUnread(scope), mode);
     }
@@ -864,19 +870,30 @@ public final class SubscriptionUpdateManager {
 
     private static Unread readUnread(String scope) {
         List<String> queries = new ArrayList<>();
+        Map<Long, String> bookmarkQueries = new HashMap<>();
         if (Settings.getAutoSubscriptionUpdatesBookmark()) {
             for (QuickSearch bookmark : EhDB.getSubscribedQuickSearch()) {
                 ListUrlBuilder builder = new ListUrlBuilder(); builder.set(bookmark);
-                queries.add(SearchUpdateStore.queryKey(builder));
+                String query = SearchUpdateStore.queryKey(builder);
+                queries.add(query);
+                if (bookmark.id != null) bookmarkQueries.put(bookmark.id, query);
             }
         }
+        // Older unread galleries were saved without their bookmark, so only the total includes them.
         queries.add("legacy-unread:bookmark");
         try (SearchUpdateStore store = SearchUpdateStore.open()) {
             Set<Long> eh = store.unread(scope, List.of("eh-subscription", "legacy-unread:eh"));
-            Set<Long> bookmarks = store.unread(scope, queries);
+            Map<String, Set<Long>> unreadByQuery = store.unreadByQuery(scope, queries);
+            Set<Long> bookmarks = new HashSet<>();
+            unreadByQuery.values().forEach(bookmarks::addAll);
+            Map<Long, Integer> bookmarkCounts = new HashMap<>();
+            bookmarkQueries.forEach((bookmark, query) -> {
+                Set<Long> unread = unreadByQuery.get(query);
+                if (unread != null) bookmarkCounts.put(bookmark, unread.size());
+            });
             Set<Long> global = new HashSet<>(eh);
             global.addAll(bookmarks);
-            return new Unread(eh, bookmarks, global);
+            return new Unread(eh, bookmarks, global, Collections.unmodifiableMap(bookmarkCounts));
         }
     }
 

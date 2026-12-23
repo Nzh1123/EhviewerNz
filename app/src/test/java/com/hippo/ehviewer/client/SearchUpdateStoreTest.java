@@ -483,6 +483,20 @@ public class SearchUpdateStoreTest {
         assertEquals(2000,store.unread("account/site",List.of("a")).size());
     }
 
+    @Test public void unreadGalleriesAreGroupedByEveryQueryThatFoundThem() {
+        seed("a");seed("b");seed("c");
+        store.commit(page("a",List.of(gallery(110,110),gallery(105,105),gallery(90,90))),false);
+        store.commit(page("b",List.of(gallery(110,110),gallery(90,90))),false);
+        List<String> queries = List.of("a","b","b","c","unknown");
+        assertEquals(java.util.Map.of("a",Set.of(110L,105L),"b",Set.of(110L)),
+                store.unreadByQuery("account/site",queries));
+        assertEquals(Set.of(110L,105L),store.unread("account/site",queries));
+        // Viewing a gallery in one query confirms it for the others as well.
+        store.commit(page("b",List.of(gallery(110,110))),true);
+        assertEquals(java.util.Map.of("a",Set.of(105L)),store.unreadByQuery("account/site",queries));
+        assertTrue(store.unreadByQuery("another/site",queries).isEmpty());
+    }
+
     @Test public void sharedConfirmationCannotEvictUpdatesStillUnviewedInAnotherQuery() {
         seed("a");seed("b");
         List<GalleryInfo> rows=new ArrayList<>();

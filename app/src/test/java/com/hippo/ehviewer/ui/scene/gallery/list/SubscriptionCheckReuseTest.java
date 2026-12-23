@@ -38,6 +38,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CompletableFuture;
@@ -114,6 +115,52 @@ public class SubscriptionCheckReuseTest {
         seedEh(page(200,null).galleryInfoList);
         assertTrue(manager.getUnreadGalleryGids(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION).isEmpty());
         assertEquals(Collections.singleton(200L), global);
+    }
+
+    @Test public void eachSubscribedBookmarkCountsItsOwnUnreadGalleries() {
+        enableBookmark(); enableBookmark();
+        QuickSearch first = bookmarks.get(0), second = bookmarks.get(1);
+        first.id = 1L; second.id = 2L; second.keyword = "other";
+        seedEh(page(100, null).galleryInfoList);
+        commitBookmark(first, 100, false);
+        commitBookmark(second, 100, false);
+        start(true);
+        succeed(0, page(100, null));
+        GalleryListParser.Result two = page(200, null);
+        two.galleryInfoList.addAll(page(201, null).galleryInfoList);
+        succeed(1, two);
+        succeed(2, page(200, null));
+        assertFalse(manager.isChecking());
+        assertEquals(Map.of(1L, 2, 2L, 1), manager.getCachedBookmarkUnreadCounts());
+        assertEquals(2, manager.getCachedSnapshot().bookmarkCount); // The shared gallery counts once.
+
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_BOOKMARK, false);
+        assertTrue(manager.getCachedBookmarkUnreadCounts().isEmpty());
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_BOOKMARK, true);
+
+        bookmarks.remove(first);
+        manager.onSearchStatesChanged();
+        assertEquals(Map.of(2L, 1), manager.getCachedBookmarkUnreadCounts());
+        assertEquals(1, manager.getCachedSnapshot().bookmarkCount);
+        bookmarks.add(first);
+
+        // Opening one bookmark leaves only what the other found on its own.
+        commitBookmark(second, 200, true);
+        manager.onSearchStatesChanged();
+        assertEquals(Map.of(1L, 1), manager.getCachedBookmarkUnreadCounts());
+
+        contextKey = "account-b";
+        assertTrue(manager.getCachedBookmarkUnreadCounts().isEmpty());
+    }
+
+    private static void commitBookmark(QuickSearch bookmark, long gid, boolean browsing) {
+        try (SearchUpdateStore store = SearchUpdateStore.open()) {
+            var builder = new ListUrlBuilder(); builder.set(bookmark);
+            var pass = new SearchUpdateStore.Pass(store.read(contextKey, SearchUpdateStore.queryKey(builder)));
+            var page = page(gid, null);
+            pass.observe(page.galleryInfoList, page.galleryInfoList, page.rawTailPosted, false);
+            store.commit(pass, browsing);
+        }
     }
 
     @Test public void subscriptionChecksDoNotClaimInteractiveBrowsingPriority() {

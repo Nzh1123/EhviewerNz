@@ -755,18 +755,27 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     }
 
     public Set<Long> unread(String scope, List<String> queries) {
-        scope = durable(scope);
         Set<Long> result = new HashSet<>();
+        unreadByQuery(scope, queries).values().forEach(result::addAll);
+        return result;
+    }
+
+    /** Unread IDs of each query that has any. A gallery found by several queries is listed for all of them. */
+    public Map<String, Set<Long>> unreadByQuery(String scope, List<String> queries) {
+        scope = durable(scope);
+        Map<String, Set<Long>> result = new HashMap<>();
         for (int start = 0; start < queries.size(); start += 400) {
-            List<String> keys = new ArrayList<>();
-            for (String query : queries.subList(start, Math.min(start + 400, queries.size()))) keys.add(id(scope, query));
+            Map<String, String> owners = new HashMap<>();
+            for (String query : queries.subList(start, Math.min(start + 400, queries.size()))) owners.put(id(scope, query), query);
+            List<String> keys = new ArrayList<>(owners.keySet());
             String placeholders = String.join(",", java.util.Collections.nCopies(keys.size(), "?"));
             keys.add(scope);
-            try (Cursor c = getReadableDatabase().rawQuery("SELECT DISTINCT g.gid FROM galleries g "
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT g.query_id,g.gid FROM galleries g "
                     + "WHERE g.query_id IN (" + placeholders + ") AND g.active=1 AND g.detected>0 AND g.acknowledged=0 "
                     + "AND NOT EXISTS (SELECT 1 FROM galleries a JOIN queries q ON q.id=a.query_id "
                     + "WHERE a.gid=g.gid AND a.acknowledged=1 AND q.scope=?)", keys.toArray(new String[0]))) {
-                while (c.moveToNext()) result.add(c.getLong(0));
+                while (c.moveToNext()) result.computeIfAbsent(owners.get(c.getString(0)),
+                        ignored -> new HashSet<>()).add(c.getLong(1));
             }
         }
         return result;
