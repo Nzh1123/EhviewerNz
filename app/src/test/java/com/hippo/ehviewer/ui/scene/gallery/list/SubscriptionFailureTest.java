@@ -20,6 +20,7 @@ import com.hippo.ehviewer.client.SubscriptionSearchContext;
 import com.hippo.ehviewer.client.SubscriptionUpdateManager;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.ListUrlBuilder;
+import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.client.exception.RateLimitedException;
 import com.hippo.ehviewer.client.parser.GalleryListParser;
 import com.hippo.ehviewer.dao.QuickSearch;
@@ -36,6 +37,8 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -179,6 +182,44 @@ public class SubscriptionFailureTest {
         assertFalse(manager.isChecking());
         assertNull(results.get(1).rateLimit);
         assertTrue(manager.getNextAutomaticCheckTime() <= System.currentTimeMillis() + 60_000L);
+    }
+
+    /** Every automatic retry of the source fails as well. */
+    private static void failOffline(int index) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            fail(attempt == 0 ? index : requests.size() - 1, new IOException("offline"));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        }
+    }
+
+    private long minutesToNextCheck() {
+        return Math.round((manager.getNextAutomaticCheckTime() - System.currentTimeMillis()) / 60_000.0);
+    }
+
+    @Test public void connectionFailureRetriesSoonerThanTheInterval() {
+        addBookmarks(1);
+        for (long expected : new long[]{3, 6, 12}) {
+            check(true);
+            failOffline(requests.size() - 1);
+            assertFalse(manager.isChecking());
+            assertEquals(expected, minutesToNextCheck());
+            assertFalse(manager.checkForUpdates(false));
+        }
+        check(true);
+        succeed(requests.size() - 1, page(null, 100));
+        assertEquals(60, minutesToNextCheck());
+        // A failure right after a success does not check earlier than planned anyway.
+        check(true);
+        failOffline(requests.size() - 1);
+        assertEquals(60, minutesToNextCheck());
+    }
+
+    @Test public void rejectedQueryKeepsTheOrdinaryInterval() {
+        addBookmarks(1);
+        check(false);
+        fail(0, new EhException("parse error"));
+        assertFalse(manager.isChecking());
+        assertEquals(60, minutesToNextCheck());
     }
 
     @Test public void limitStopsTheRemainingSourcesOfAList() {

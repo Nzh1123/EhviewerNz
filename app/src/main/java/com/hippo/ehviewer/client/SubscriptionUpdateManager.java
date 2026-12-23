@@ -61,6 +61,8 @@ public final class SubscriptionUpdateManager {
             "subscription_updates_last_check_time";
     private static final String KEY_CANCEL_RETRY_NOT_BEFORE_TIME =
             "subscription_updates_cancel_retry_not_before_time";
+    private static final String KEY_FAILED_CHECKS =
+            "subscription_updates_failed_checks";
     private static final String KEY_RATE_LIMITED_UNTIL =
             "subscription_updates_rate_limited_until";
     private static final String KEY_UNREAD_EH_GIDS =
@@ -435,6 +437,7 @@ public final class SubscriptionUpdateManager {
         @Nullable String nextHref;
         boolean complete;
         boolean successful;
+        @Nullable Exception failure;
         @Nullable EhRequest request;
         final Set<String> visitedUrls = new HashSet<>();
         @Nullable RecentCheckSource firstPage;
@@ -690,6 +693,15 @@ public final class SubscriptionUpdateManager {
     public void resetCheckTimer() {
         Settings.putLong(KEY_LAST_CHECK_TIME, System.currentTimeMillis());
         Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L);
+        if (Settings.getInt(KEY_FAILED_CHECKS, 0) != 0) Settings.putInt(KEY_FAILED_CHECKS, 0);
+    }
+
+    /** A connection problem says nothing about the subscriptions, so it does not use up an interval. */
+    private static void retryCheckSoon() {
+        int failedChecks = Settings.getInt(KEY_FAILED_CHECKS, 0) + 1;
+        Settings.putInt(KEY_FAILED_CHECKS, failedChecks);
+        Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, System.currentTimeMillis()
+                + SubscriptionRetry.nextCheckDelayMillis(failedChecks, Settings.getAutoSubscriptionUpdateIntervalMillis()));
     }
 
     /** Pages load again, so automatic checks need not wait for the announced end of a limit. */
@@ -910,7 +922,7 @@ public final class SubscriptionUpdateManager {
             mSources.addAll(sources);
             for (Source source : sources) {
                 if (source.session != null) mQueue.addLast(source);
-                else completeSource(source, false);
+                else failSource(source, new IllegalStateException("Subscription checkpoint is unavailable"));
             }
             pumpRequests(generation);
         });
@@ -919,7 +931,7 @@ public final class SubscriptionUpdateManager {
     private void pumpRequests(int generation) {
         if (mRateLimit != null && mChecking && generation == mGeneration) {
             // Requests already sent may still finish; nothing else may reach the site this round.
-            for (Source source : mQueue) completeSource(source, false);
+            for (Source source : mQueue) failSource(source, mRateLimit);
             mQueue.clear();
         }
         while (mChecking && generation == mGeneration
@@ -939,13 +951,13 @@ public final class SubscriptionUpdateManager {
             }
 
             if (TextUtils.isEmpty(url)) {
-                completeSource(source, false);
+                failSource(source, new IllegalStateException("Subscription URL is empty"));
                 continue;
             }
 
             if (source.pageIndex >= 1000
                     || (source.retries == 0 && !source.visitedUrls.add(url))) {
-                completeSource(source, false);
+                failSource(source, new IllegalStateException("Subscription pagination made no progress"));
                 continue;
             }
             source.ratingMinimumHundredths = Math.max(Settings.getPersistentMinRatingHundredths(),
@@ -987,7 +999,7 @@ public final class SubscriptionUpdateManager {
 
         if (result.customErrorString != null) {
             finishRequest(source);
-            completeSource(source, false);
+            failSource(source, new IllegalStateException(result.customErrorString));
             pumpRequests(generation);
             return;
         }
@@ -1006,29 +1018,33 @@ public final class SubscriptionUpdateManager {
 
     private void processPageHistory(int generation, Source source, GalleryListParser.Result result, boolean hasMore) {
         if (generation != mGeneration) return;
-        boolean shouldContinue = false, success = false;
+        boolean shouldContinue = false;
+        Exception failure = null;
         try {
             source.session.observe(result, hasMore);
             shouldContinue = hasMore && !source.session.complete();
             if (generation != mGeneration) return;
             if (!shouldContinue) source.session.commit(false);
-            success = true;
         } catch (RuntimeException error) {
+            failure = error;
             android.util.Log.w("SubscriptionResults", "Unable to process subscription page history", error);
         }
-        boolean loadNextPage = shouldContinue && success;
-        boolean historySaved = success;
-        onMain(() -> onPageHistoryProcessed(generation, source, loadNextPage, historySaved));
+        boolean loadNextPage = shouldContinue && failure == null;
+        Exception historyFailure = failure;
+        onMain(() -> onPageHistoryProcessed(generation, source, loadNextPage, historyFailure));
     }
 
-    private void onPageHistoryProcessed(int generation, Source source, boolean shouldContinue, boolean success) {
+    private void onPageHistoryProcessed(int generation, Source source, boolean shouldContinue,
+                                        @Nullable Exception failure) {
         if (!canContinueCheck(generation)) return;
         finishRequest(source);
         if (shouldContinue) {
             source.pageIndex++;
             mQueue.addLast(source);
+        } else if (failure != null) {
+            failSource(source, failure);
         } else {
-            completeSource(source, success);
+            completeSource(source, true);
         }
         pumpRequests(generation);
     }
@@ -1048,13 +1064,18 @@ public final class SubscriptionUpdateManager {
             pumpRequests(generation);
             return;
         }
-        completeSource(source, false);
+        failSource(source, error);
         pumpRequests(generation);
     }
 
     private void finishRequest(@NonNull Source source) {
         source.request = null;
         mActiveRequests = Math.max(0, mActiveRequests - 1);
+    }
+
+    private void failSource(@NonNull Source source, @NonNull Exception failure) {
+        source.failure = failure;
+        completeSource(source, false);
     }
 
     private void completeSource(@NonNull Source source, boolean success) {
@@ -1103,11 +1124,13 @@ public final class SubscriptionUpdateManager {
         RecentCheckResult recent = completedRound;
         Unread refreshed = unread;
         boolean checkFailed = failed;
-        onMain(() -> finishCheck(generation, unreadGeneration, refreshed, recent, checkFailed, newEh, newBookmark));
+        boolean retrySoon = sources.stream().anyMatch(source -> source.failure != null
+                && SubscriptionRetry.isTransient(source.failure));
+        onMain(() -> finishCheck(generation, unreadGeneration, refreshed, recent, checkFailed, retrySoon, newEh, newBookmark));
     }
 
     private void finishCheck(int generation, int unreadGeneration, @Nullable Unread unread,
-                             @Nullable RecentCheckResult completedRound, boolean failed,
+                             @Nullable RecentCheckResult completedRound, boolean failed, boolean retrySoon,
                              Set<Long> newEh, Set<Long> newBookmark) {
         if (!canContinueCheck(generation)) return;
         if (completedRound != null) {
@@ -1123,7 +1146,8 @@ public final class SubscriptionUpdateManager {
         } else if (!failed) {
             clearRateLimit();
         }
-        resetCheckTimer();
+        if (retrySoon) retryCheckSoon();
+        else resetCheckTimer();
         mChecking = false;
         deliverCheckCompletions(completedRound);
         Unread currentUnread = cachedUnread();

@@ -50,6 +50,17 @@ public class SubscriptionUpdateIntervalTest {
     }
 
     @Test
+    public void failedChecksRetrySoonAndSpaceOutUpToTheInterval() {
+        long minute = 60_000L, hour = 60 * minute;
+        assertEquals(3 * minute, SubscriptionRetry.nextCheckDelayMillis(1, hour));
+        assertEquals(6 * minute, SubscriptionRetry.nextCheckDelayMillis(2, hour));
+        assertEquals(48 * minute, SubscriptionRetry.nextCheckDelayMillis(5, hour));
+        assertEquals(hour, SubscriptionRetry.nextCheckDelayMillis(6, hour));
+        assertEquals(hour, SubscriptionRetry.nextCheckDelayMillis(1000, hour));
+        assertEquals(minute, SubscriptionRetry.nextCheckDelayMillis(1, minute));
+    }
+
+    @Test
     public void normalizedAndLargeIntegerMinutesDoNotOverflowMilliseconds() {
         assertEquals("60", Settings.normalizeAutoSubscriptionUpdateInterval(" 0060 "));
         Settings.putString(Settings.KEY_AUTO_SUBSCRIPTION_UPDATE_INTERVAL, "2147483647");
