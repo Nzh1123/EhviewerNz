@@ -42,6 +42,7 @@ import com.h6ah4i.android.widget.advrecyclerview.draggable.RecyclerViewDragDropM
 import com.h6ah4i.android.widget.advrecyclerview.utils.AbstractDraggableItemViewHolder;
 import com.hippo.app.EditTextDialogBuilder;
 import com.hippo.easyrecyclerview.EasyRecyclerView;
+import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.dao.QuickSearch;
@@ -203,6 +204,7 @@ public final class QuickSearchScene extends ToolbarScene {
                 }
                 quickSearch.subscribed = !quickSearch.subscribed;
                 EhDB.updateQuickSearch(quickSearch);
+                refreshUnreadCounts(context);
                 if (mAdapter != null) {
                     mAdapter.notifyDataSetChanged();
                 }
@@ -219,6 +221,7 @@ public final class QuickSearchScene extends ToolbarScene {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
                             EhDB.deleteQuickSearch(quickSearch);
+                            refreshUnreadCounts(context);
                             mQuickSearchList.remove(position);
                         }
                     })
@@ -255,6 +258,11 @@ public final class QuickSearchScene extends ToolbarScene {
                     .show();
             return true;
         }
+    }
+
+    /** Unread galleries only count for the bookmarks which are subscribed now. */
+    private static void refreshUnreadCounts(Context context) {
+        EhApplication.getSubscriptionUpdateManager(context).onSearchStatesChanged();
     }
 
     private void showRenameDialog(QuickSearch quickSearch, int position) {

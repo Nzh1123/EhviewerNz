@@ -238,6 +238,8 @@ public final class MainActivity extends StageActivity
                 @Override
                 public void onSubscriptionUpdateStateChanged() {
                     renderSubscriptionUpdateState();
+                    // A covered list reads the counts when it is shown again and recreates its drawer.
+                    if (getTopScene() instanceof GalleryListScene scene) scene.updateBookmarkUnreadCounts();
                     scheduleSubscriptionUpdateCheck();
                 }
 

@@ -1532,7 +1532,13 @@ public class GalleryListScene extends BaseScene
             return new View(null);
         }
         mBookmarksDraw = new BookmarksDraw(getEHContext(), inflater, ehTags);
+        updateBookmarkUnreadCounts();
         return mBookmarksDraw.onCreate(this);
+    }
+
+    public void updateBookmarkUnreadCounts() {
+        if (mBookmarksDraw == null || mSubscriptionUpdateManager == null) return;
+        mBookmarksDraw.setUnreadCounts(mSubscriptionUpdateManager.getCachedBookmarkUnreadCounts());
     }
 
     private View subscriptionViewBuild(LayoutInflater inflater) {

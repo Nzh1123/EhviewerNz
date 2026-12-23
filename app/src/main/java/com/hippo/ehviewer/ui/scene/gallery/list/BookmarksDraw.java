@@ -26,7 +26,9 @@ import com.hippo.scene.Announcer;
 import com.hippo.lib.yorozuya.AssertUtils;
 import com.hippo.lib.yorozuya.ViewUtils;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 public class BookmarksDraw {
 
@@ -41,6 +43,8 @@ public class BookmarksDraw {
     final private EhApplication ehApplication;
 
     private ListView listView;
+    private ArrayAdapter<QuickSearch> adapter;
+    private Map<Long, Integer> unreadCounts = Collections.emptyMap();
 
     public BookmarksDraw(@NonNull Context context, LayoutInflater inflater, EhTagDatabase ehTags) {
         this.context = context;
@@ -64,11 +68,11 @@ public class BookmarksDraw {
         AssertUtils.assertNotNull(context);
 
         final List<QuickSearch> list = EhDB.getAllQuickSearch();
-        final ArrayAdapter<QuickSearch> adapter = new ArrayAdapter<>(context, R.layout.item_simple_list, list) {
+        adapter = new ArrayAdapter<>(context, R.layout.item_bookmark_list, android.R.id.text1, list) {
             @NonNull
             @Override
             public View getView(int position, View convertView, @NonNull ViewGroup parent) {
-                TextView view = (TextView) super.getView(position, convertView, parent);
+                View view = super.getView(position, convertView, parent);
                 QuickSearch search = getItem(position);
                 String name = search.getName();
                 // Translate only an unchanged keyword label. A custom name is user data;
@@ -82,7 +86,11 @@ public class BookmarksDraw {
                     }
                     name = TextUtils.join("  ", parts);
                 }
-                view.setText(name);
+                ((TextView) view.findViewById(android.R.id.text1)).setText(name);
+                Integer unread = search.subscribed ? unreadCounts.get(search.id) : null;
+                TextView badge = view.findViewById(R.id.bookmark_unread_count);
+                badge.setText(unread == null ? null : String.valueOf(unread));
+                badge.setVisibility(unread == null ? View.GONE : View.VISIBLE);
                 return view;
             }
         };
@@ -139,6 +147,13 @@ public class BookmarksDraw {
 
 
         return bookmarksView;
+    }
+
+    /** Unread galleries by bookmark ID. Bookmarks without an entry show no number. */
+    void setUnreadCounts(Map<Long, Integer> counts) {
+        if (counts.equals(unreadCounts)) return;
+        unreadCounts = counts;
+        if (adapter != null) adapter.notifyDataSetChanged();
     }
 
     public void resume() {

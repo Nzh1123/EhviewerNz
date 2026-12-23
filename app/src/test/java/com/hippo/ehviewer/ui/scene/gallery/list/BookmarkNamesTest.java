@@ -6,6 +6,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.database.DataSetObserver;
 import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Rect;
 import android.os.Looper;
@@ -34,6 +35,7 @@ import com.hippo.lib.yorozuya.ViewUtils;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import okio.Buffer;
 import org.junit.After;
@@ -155,7 +157,8 @@ public class BookmarkNamesTest {
         scene.mUrlBuilder.setKeyword("artist:someone");
         ReflectionHelpers.setField(scene, "ehTags", tags);
         List<QuickSearch> list = new ArrayList<>();
-        ArrayAdapter<QuickSearch> adapter = new ArrayAdapter<>(activity, R.layout.item_simple_list, list);
+        ArrayAdapter<QuickSearch> adapter = new ArrayAdapter<>(activity, R.layout.item_bookmark_list,
+                android.R.id.text1, list);
         scene.showAddQuickSearchDialog(list, adapter, new ListView(activity), new TextView(activity));
         AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
         String name = "language:chinese  \"我的$收藏\"";
@@ -166,6 +169,53 @@ public class BookmarkNamesTest {
         assertEquals(name, list.get(0).name);
         assertStoredNames(name);
         assertEquals(name, label(openDrawer(), 0));
+    }
+
+    @Test public void drawerShowsUnreadCountsOfSubscribedBookmarksAndFollowsUpdates() {
+        for (String name : new String[]{"first", "second", "unsubscribed"}) insert(name, "artist:" + name);
+        List<QuickSearch> saved = EhDB.getAllQuickSearch();
+        for (int i = 0; i < 2; i++) {
+            saved.get(i).subscribed = true;
+            session.getQuickSearchDao().update(saved.get(i));
+        }
+        BookmarksDraw draw = new BookmarksDraw(activity, LayoutInflater.from(activity), tags);
+        draw.setUnreadCounts(Map.of(saved.get(0).id, 12, saved.get(2).id, 3));
+        ListView drawer = openDrawer(draw);
+        View row = drawer.getAdapter().getView(0, null, drawer);
+        assertUnread("12", row);
+        // A reused row must not keep the number of the previous bookmark.
+        assertUnread(null, drawer.getAdapter().getView(1, row, drawer));
+        assertUnread(null, drawer.getAdapter().getView(2, row, drawer));
+
+        int[] changes = {0};
+        drawer.getAdapter().registerDataSetObserver(new DataSetObserver() {
+            @Override public void onChanged() { changes[0]++; }
+        });
+        draw.setUnreadCounts(Map.of(saved.get(1).id, 5));
+        assertEquals(1, changes[0]);
+        assertUnread(null, drawer.getAdapter().getView(0, row, drawer));
+        assertUnread("5", drawer.getAdapter().getView(1, row, drawer));
+        draw.setUnreadCounts(Map.of(saved.get(1).id, 5));
+        assertEquals(1, changes[0]);
+    }
+
+    @Test @Config(qualifiers = "mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void longBookmarkNamesLeaveRoomForTheUnreadCount() {
+        ViewGroup row = (ViewGroup) LayoutInflater.from(activity).inflate(R.layout.item_bookmark_list, null);
+        activity.setContentView(row);
+        TextView label = row.findViewById(android.R.id.text1);
+        TextView badge = row.findViewById(R.id.bookmark_unread_count);
+        label.setText("long bookmark name ".repeat(20));
+        layoutManagementRow(row);
+        assertEquals(row.getWidth() - row.getPaddingRight(), label.getRight());
+        badge.setText("1234");
+        badge.setVisibility(View.VISIBLE);
+        layoutManagementRow(row);
+        assertEquals(row.getWidth() - row.getPaddingRight(), badge.getRight());
+        assertEquals(badge.getLeft(), label.getRight());
+        assertEquals(1, badge.getLineCount());
+        assertTrue(label.getHeight() >= label.getLayout().getHeight());
     }
 
     @Test @Config(qualifiers = "mdpi")
@@ -237,13 +287,22 @@ public class BookmarkNamesTest {
     }
 
     private ListView openDrawer() {
-        View view = new BookmarksDraw(activity, LayoutInflater.from(activity), tags)
-                .onCreate(new GalleryListScene());
-        return view.findViewById(R.id.list_view);
+        return openDrawer(new BookmarksDraw(activity, LayoutInflater.from(activity), tags));
+    }
+
+    private ListView openDrawer(BookmarksDraw draw) {
+        return draw.onCreate(new GalleryListScene()).findViewById(R.id.list_view);
     }
 
     private String label(ListView drawer, int index) {
-        return ((TextView) drawer.getAdapter().getView(index, null, drawer)).getText().toString();
+        TextView label = drawer.getAdapter().getView(index, null, drawer).findViewById(android.R.id.text1);
+        return label.getText().toString();
+    }
+
+    private static void assertUnread(String expected, View row) {
+        TextView badge = row.findViewById(R.id.bookmark_unread_count);
+        assertEquals(expected == null ? View.GONE : View.VISIBLE, badge.getVisibility());
+        assertEquals(expected == null ? "" : expected, badge.getText().toString());
     }
 
     private void assertStoredNames(String... names) {
