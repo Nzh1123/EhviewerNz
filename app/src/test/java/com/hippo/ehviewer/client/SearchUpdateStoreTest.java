@@ -438,7 +438,7 @@ public class SearchUpdateStoreTest {
         db.execSQL("CREATE INDEX galleries_identity ON galleries(gid,acknowledged)");
         db.setVersion(1);
         store.close();store=new SearchUpdateStore(RuntimeEnvironment.getApplication());
-        assertEquals(3,store.getReadableDatabase().getVersion());
+        assertEquals(4,store.getReadableDatabase().getVersion());
         assertTrue(page("a",List.of(gallery(110,110),gallery(90,90))).queryDisplayNewGids().isEmpty());
         assertEquals(Set.of(110L),page("b",List.of(gallery(110,110),gallery(90,90))).queryDisplayNewGids());
         assertTrue(read("b").unread().isEmpty());
@@ -651,6 +651,90 @@ public class SearchUpdateStoreTest {
         assertTrue(widened.newGids().isEmpty());
     }
 
+    private static void next(SearchUpdateStore.Pass pass, long... gids) {
+        List<GalleryInfo> page = rows(gids);
+        pass.observe(page, page, page.get(page.size() - 1).posted, true, Set.of());
+    }
+
+    @Test public void unfinishedCheckContinuesBehindItsRecordedPages() {
+        seed("a"); // The checkpoint reaches down to 90.
+        SearchUpdateStore.Pass interrupted = pass("a");
+        next(interrupted, 200, 190); next(interrupted, 180, 170);
+        assertTrue(store.commitProgress(interrupted, 170, false));
+        assertEquals(Set.of(200L, 190L, 180L, 170L), read("a").unread());
+        assertEquals("The checkpoint waits for the older pages",
+                GallerySeenState.postedMinute(gallery(90, 90).posted), read("a").floor);
+
+        SearchUpdateStore.Pass resumed = pass("a");
+        next(resumed, 210, 200);
+        assertEquals("Galleries between the two checks may still be missing", 0, resumed.resumePoint());
+        next(resumed, 190, 185);
+        assertEquals(170, resumed.resumePoint());
+        resumed.resume();
+        next(resumed, 160, 100); next(resumed, 90, 80);
+        assertTrue(resumed.complete());
+        assertEquals(Set.of(210L, 185L, 160L), resumed.newGids());
+        store.commit(resumed, false);
+        // 180 and 170 were not read again; that must not count as their removal.
+        assertEquals(Set.of(210L, 200L, 190L, 185L, 180L, 170L, 160L), read("a").unread());
+        assertEquals(0, read("a").resumeNext);
+        assertEquals(GallerySeenState.postedMinute(gallery(200, 200).posted), read("a").floor);
+    }
+
+    @Test public void recordedPagesAreNotSkippedUnderOtherConditions() {
+        String before = "account/site|old", after = "account/site|new";
+        store.commit(check(before, rows(100, 90), rows(100, 90)), false);
+        SearchUpdateStore.Pass interrupted = new SearchUpdateStore.Pass(store.read(before, "a"));
+        next(interrupted, 200, 190);
+        store.commitProgress(interrupted, 190, false);
+        assertEquals(190, store.read(before, "a").resumeNext);
+        assertEquals(0, store.read(after, "a").resumeNext);
+    }
+
+    @Test public void earlierProgressIsKeptUntilTheNewCheckReachesIt() {
+        seed("a");
+        SearchUpdateStore.Pass first = pass("a");
+        next(first, 200, 190); next(first, 180, 150);
+        store.commitProgress(first, 150, false);
+        SearchUpdateStore.Pass second = pass("a");
+        next(second, 300, 290);
+        store.commitProgress(second, 290, false);
+        assertEquals(150, read("a").resumeNext);
+        // At the page limit the newer pages would otherwise be read again and again.
+        store.commitProgress(second, 290, true);
+        assertEquals(290, read("a").resumeNext);
+        assertEquals(Set.of(300L, 290L, 200L, 190L, 180L, 150L), read("a").unread());
+    }
+
+    @Test public void progressNeverReplacesANewerCheckpoint() {
+        seed("a");
+        SearchUpdateStore.Pass check = pass("a");
+        next(check, 200, 190);
+        store.commit(page("a", List.of(gallery(210, 210), gallery(100, 100), gallery(90, 90))), true);
+        long floor = read("a").floor;
+        store.commitProgress(check, 190, false);
+        assertEquals(0, read("a").resumeNext);
+        next(check, 90, 80);
+        store.commit(check, false);
+        assertEquals(floor, read("a").floor);
+        assertEquals(Set.of(200L, 190L), read("a").unread());
+    }
+
+    @Test public void upgradeFromVersion3AddsResumableProgress() {
+        seed("a");
+        android.database.sqlite.SQLiteDatabase db = store.getWritableDatabase();
+        db.execSQL("CREATE TABLE previous AS SELECT id,scope,version,checked,viewed,initialized,head,floor,complete,"
+                + "exhausted,touched,conditions FROM queries");
+        db.execSQL("DROP TABLE queries");
+        db.execSQL("ALTER TABLE previous RENAME TO queries");
+        db.setVersion(3);
+        store.close();
+        store = new SearchUpdateStore(RuntimeEnvironment.getApplication());
+        assertEquals(4, store.getReadableDatabase().getVersion());
+        assertTrue(read("a").initialized);
+        assertEquals(0, read("a").resumeNext);
+    }
+
     private void downgradeToVersion2() {
         android.database.sqlite.SQLiteDatabase db = store.getWritableDatabase();
         db.setVersion(2);
@@ -667,7 +751,7 @@ public class SearchUpdateStoreTest {
         SearchUpdateStore.scopeMigration = () -> new SearchUpdateStore.ScopeMigration(
                 "s2-account", "filters-now", "legacy-current", Set.of("a"));
         store = new SearchUpdateStore(RuntimeEnvironment.getApplication());
-        assertEquals(3, store.getReadableDatabase().getVersion());
+        assertEquals(4, store.getReadableDatabase().getVersion());
 
         SearchUpdateStore.Snapshot moved = store.read("s2-account|filters-now", "a");
         assertTrue(moved.initialized);
@@ -694,7 +778,7 @@ public class SearchUpdateStoreTest {
         seed("a");
         downgradeToVersion2();
         store = new SearchUpdateStore(RuntimeEnvironment.getApplication());
-        assertEquals(3, store.getReadableDatabase().getVersion());
+        assertEquals(4, store.getReadableDatabase().getVersion());
         assertTrue(read("a").initialized);
     }
 }

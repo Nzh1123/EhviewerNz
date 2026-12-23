@@ -39,7 +39,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     public static synchronized void initialize(Context context) { defaultContext = context.getApplicationContext(); }
 
     public SearchUpdateStore(Context context) {
-        super(context.getApplicationContext(), DATABASE, null, 3);
+        super(context.getApplicationContext(), DATABASE, null, 4);
         appContext = context.getApplicationContext();
     }
 
@@ -92,6 +92,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 + "floor INTEGER NOT NULL DEFAULT 0, complete INTEGER NOT NULL DEFAULT 0, "
                 + "exhausted INTEGER NOT NULL DEFAULT 0, touched INTEGER NOT NULL DEFAULT 0, "
                 + "conditions TEXT NOT NULL DEFAULT '')");
+        addResumeColumns(db);
         db.execSQL("CREATE TABLE galleries (query_id TEXT NOT NULL, gid INTEGER NOT NULL, "
                 + "posted INTEGER NOT NULL, qualified INTEGER NOT NULL DEFAULT 0, "
                 + "active INTEGER NOT NULL DEFAULT 0, "
@@ -104,7 +105,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion < 1 || oldVersion > 2 || newVersion != 3) {
+        if (oldVersion < 1 || oldVersion > 3 || newVersion != 4) {
             throw new IllegalStateException("Unsupported search state version: " + oldVersion);
         }
         if (oldVersion == 1) {
@@ -116,7 +117,15 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         if (!hasColumn(db, "queries", "conditions")) {
             db.execSQL("ALTER TABLE queries ADD COLUMN conditions TEXT NOT NULL DEFAULT ''");
         }
-        migrateScopes(db);
+        if (!hasColumn(db, "queries", "resume_next")) addResumeColumns(db);
+        if (oldVersion < 3) migrateScopes(db);
+    }
+
+    /** Where an unfinished check stopped: everything newer than that page is recorded down to resume_floor. */
+    private static void addResumeColumns(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE queries ADD COLUMN resume_next INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE queries ADD COLUMN resume_floor INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE queries ADD COLUMN resume_conditions TEXT NOT NULL DEFAULT ''");
     }
 
     private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
@@ -231,17 +240,20 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         /** Conditions of the stored checkpoint, and those this pass's results are fetched under. */
         public final String conditions;
         @androidx.annotation.Nullable public final String expectedConditions;
+        /** The page an unfinished check still has to load, or 0, and the end of its own first page. */
+        final long resumeNext, resumeFloor;
         private final Map<Long, Entry> entries;
         private final Set<Long> confirmed;
 
         private Snapshot(String scope, String context, String query, boolean initialized, long version,
                          long checked, long viewed, long head, long floor, boolean complete, boolean exhausted,
                          String conditions, @androidx.annotation.Nullable String expectedConditions,
-                         Map<Long, Entry> entries, Set<Long> confirmed) {
+                         long resumeNext, long resumeFloor, Map<Long, Entry> entries, Set<Long> confirmed) {
             this.scope = scope; this.context = context; this.query = query; this.initialized = initialized;
             this.version = version; this.checked = checked; this.viewed = viewed; this.head = head; this.floor = floor;
             this.complete = complete; this.exhausted = exhausted;
             this.conditions = conditions; this.expectedConditions = expectedConditions;
+            this.resumeNext = resumeNext; this.resumeFloor = resumeFloor;
             this.entries = entries; this.confirmed = confirmed;
         }
 
@@ -337,9 +349,11 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         SQLiteDatabase db = getReadableDatabase();
         String key = id(scope, query);
         long version = 0, checked = 0, viewed = 0, head = 0, floor = 0;
+        long resumeNext = 0, resumeFloor = 0;
         boolean initialized = false, complete = false, exhausted = false;
         String conditions = "";
-        try (Cursor c = db.rawQuery("SELECT version,viewed,initialized,head,floor,complete,exhausted,checked,conditions "
+        try (Cursor c = db.rawQuery("SELECT version,viewed,initialized,head,floor,complete,exhausted,checked,conditions,"
+                + "resume_next,resume_floor,resume_conditions "
                 + "FROM queries WHERE id=?", new String[]{key})) {
             if (c.moveToFirst()) {
                 version = c.getLong(0); viewed = c.getLong(1); initialized = c.getInt(2) != 0;
@@ -347,6 +361,10 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 exhausted = c.getInt(6) != 0;
                 checked = c.getLong(7);
                 conditions = c.getString(8);
+                // Pages read under other filters or settings may have lacked some of these galleries.
+                if (c.getString(11).equals(resumeConditions(expectedConditions))) {
+                    resumeNext = c.getLong(9); resumeFloor = c.getLong(10);
+                }
             }
         }
         Map<Long, Entry> entries = new HashMap<>();
@@ -363,7 +381,11 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             while (c.moveToNext()) confirmed.add(c.getLong(0));
         }
         return new Snapshot(scope, context, query, initialized, version, checked, viewed, head, floor,
-                complete, exhausted, conditions, expectedConditions, entries, confirmed);
+                complete, exhausted, conditions, expectedConditions, resumeNext, resumeFloor, entries, confirmed);
+    }
+
+    private static String resumeConditions(@androidx.annotation.Nullable String expectedConditions) {
+        return expectedConditions == null ? "" : expectedConditions;
     }
 
     /** A pass owns the immutable baseline captured before its first request. */
@@ -378,6 +400,9 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         private boolean continuation;
         private long floor, head, scannedFloor;
         private boolean first = true, done, exhausted;
+        /** Set once this pass skips what an unfinished check has recorded; later pages are not contiguous. */
+        private boolean resumed;
+        private long contiguousFloor;
         // Successive queued snapshots share the last successful write of this browsing pass.
         private final CommitVersion commitVersion;
 
@@ -448,6 +473,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             pageConfirmed.addAll(confirmed);
             long tail = GallerySeenState.postedMinute(rawTailPosted);
             if (tail > 0) scannedFloor = tail;
+            if (tail > 0 && !resumed) contiguousFloor = tail;
             if (first) { floor = tail; first = false; }
             if (floor == 0 && tail > 0) floor = tail;
             exhausted = !hasMore;
@@ -464,6 +490,14 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         }
 
         public boolean complete() { return done; }
+
+        /** The page to continue from, or 0 until this pass overlaps what the unfinished check recorded. */
+        long resumePoint() {
+            return !resumed && baseline.resumeNext > 0 && scannedFloor > 0 && scannedFloor < baseline.resumeFloor
+                    ? baseline.resumeNext : 0;
+        }
+
+        void resume() { resumed = true; }
 
         public Set<Long> newGids() {
             Set<Long> result = new HashSet<>();
@@ -515,8 +549,26 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             commitCapturedPage(pass.snapshotForCommit());
         } else {
             if (!pass.complete()) throw new IllegalStateException("Incomplete check");
-            commitPage(pass, false);
+            commitPage(pass, false, 0);
         }
+    }
+
+    /**
+     * Records what an unfinished check found and the page it has to continue from. The checkpoint
+     * stays behind until the older pages are read as well, so nothing between them is lost.
+     * Returns false when the check cannot be continued later.
+     */
+    public synchronized boolean commitProgress(Pass pass, long next, boolean finalPage) {
+        if (pass.complete()) {
+            commitPage(pass, false, 0);
+            return true;
+        }
+        if (!pass.baseline.initialized) return false;
+        // Before the pass reaches the page saved earlier, that page is the better place to continue.
+        boolean replaceResume = pass.resumed || finalPage || pass.baseline.resumeNext == 0
+                || next <= pass.baseline.resumeNext;
+        commitPage(pass, false, replaceResume ? next : 0);
+        return true;
     }
 
     synchronized void commitCapturedPage(Pass page) {
@@ -529,11 +581,11 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             if (page.pageNumber <= page.commitVersion.savedPage) return false;
             page.continuation = continuation;
             page.includeUnsavedPages();
-            return commitPage(page, true);
+            return commitPage(page, true, 0);
         }
     }
 
-    private boolean commitPage(Pass pass, boolean browsing) {
+    private boolean commitPage(Pass pass, boolean browsing, long resumeNext) {
         Pass.CommitVersion progress = pass.commitVersion;
         SQLiteDatabase db = getWritableDatabase();
         String key = id(pass.baseline.scope, pass.baseline.query);
@@ -546,7 +598,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             boolean conflict = current.version != progress.expected;
             // Later pages of a superseded pass can acknowledge what they show but cannot
             // replace the newer check's coverage or deactivate its results.
-            stale = conflict || browsing && progress.superseded;
+            stale = conflict || progress.superseded;
             replaceCheckpoint = (pass.complete() || !current.initialized) && !stale && !pass.continuation;
             Set<Long> gidsToSave = pass.raw.keySet();
             if (browsing && (conflict || replaceCheckpoint && progress.savedFloor != pass.floor)) {
@@ -573,10 +625,11 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             } else if (replaceCheckpoint && pass.complete()) {
                 // Unless exhausted, the next page can still contain other IDs in the tail minute.
                 // Keep qualified/discovery history so restoring a tag cannot trigger a new reminder.
-                if (pass.exhausted) db.execSQL("UPDATE galleries SET active=0 WHERE query_id=? AND active=1", new Object[]{key});
-                else if (pass.scannedFloor > 0) db.execSQL(
+                if (pass.exhausted && !pass.resumed) db.execSQL(
+                        "UPDATE galleries SET active=0 WHERE query_id=? AND active=1", new Object[]{key});
+                else if (pass.contiguousFloor > 0) db.execSQL(
                         "UPDATE galleries SET active=0 WHERE query_id=? AND active=1 AND posted>?",
-                        new Object[]{key, pass.scannedFloor});
+                        new Object[]{key, pass.contiguousFloor});
             }
             for (long gid : gidsToSave) {
                 GalleryInfo gallery = pass.raw.getOrDefault(gid, progress.savedRaw.get(gid));
@@ -633,7 +686,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 if (pass.complete()) state.put("checked", version);
                 // In a merged request, a child with no matches at EOF is an initialized empty
                 // query, even when other children supplied a nonzero raw tail timestamp.
-                boolean empty = pass.exhausted && pass.raw.isEmpty() && progress.savedRaw.isEmpty();
+                boolean empty = pass.exhausted && !pass.resumed && pass.raw.isEmpty() && progress.savedRaw.isEmpty();
                 // Without a newest gallery, the time of this check separates old results from later ones.
                 long head = empty && isWebsiteSubscription(pass.baseline.query)
                         ? System.currentTimeMillis() / 60000L : pass.head;
@@ -641,10 +694,14 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 state.put("floor", empty ? 0 : pass.floor);
                 state.put("complete", pass.complete() ? 1 : 0);
                 state.put("exhausted", pass.exhausted ? 1 : 0);
+                if (pass.complete()) state.put("resume_next", 0);
                 // The new checkpoint is interpreted under the conditions its results were fetched with.
                 if (pass.baseline.expectedConditions != null) state.put("conditions", pass.baseline.expectedConditions);
                 if (!browsing) db.execSQL("UPDATE galleries SET snapshot=0 WHERE query_id=? AND snapshot<>0 AND snapshot<>?",
                         new Object[]{key, version});
+            } else if (resumeNext > 0 && !stale) {
+                state.put("resume_next", resumeNext); state.put("resume_floor", pass.floor);
+                state.put("resume_conditions", resumeConditions(pass.baseline.expectedConditions));
             }
             db.update("queries", state, "id=?", new String[]{key});
             db.execSQL("DELETE FROM galleries WHERE query_id=? AND snapshot=0 "
@@ -657,8 +714,8 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
         progress.expected = version;
+        progress.superseded = stale;
         if (browsing) {
-            progress.superseded = stale;
             // Partial pages may have added more IDs in the first page's boundary minute.
             progress.savedFloor = replaceCheckpoint ? pass.floor : -1;
             progress.savedPage = pass.pageNumber;

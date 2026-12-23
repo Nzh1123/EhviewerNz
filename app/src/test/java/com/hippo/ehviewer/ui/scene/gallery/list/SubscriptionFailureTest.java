@@ -41,6 +41,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 
@@ -309,6 +310,109 @@ public class SubscriptionFailureTest {
         assertFalse(manager.isChecking());
         assertNotNull(saved());
         assertNull(manager.getReusableCheckResult(ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION));
+    }
+
+    /** Page n of a long history: two galleries, newest first, and a cursor to the next page. */
+    private static GalleryListParser.Result history(long newest) {
+        return page("https://e-hentai.org/?f_search=keyword1&next=" + (newest - 1), newest, newest - 1);
+    }
+
+    private static long cursor(int index) {
+        String url = (String) requests.get(index).getArgs()[0];
+        int next = url.indexOf("next=");
+        return next < 0 ? 0 : Long.parseLong(url.substring(next + 5));
+    }
+
+    /** Serves pages in order from wherever the check asks, until it stops or the limit is reached. */
+    private void serve(int from, long newest, int pages) {
+        for (int i = from; manager.isChecking() && i < from + pages; i++) {
+            succeed(i, history(cursor(i) == 0 ? newest : cursor(i) - 1));
+        }
+    }
+
+    private Set<Long> unread() { return manager.getUnreadGalleryGids(ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION); }
+
+    private static Set<Long> range(long from, long to) {
+        return java.util.stream.LongStream.rangeClosed(from, to).boxed().collect(java.util.stream.Collectors.toSet());
+    }
+
+    @Test public void longAbsenceIsCaughtUpInSeveralRounds() {
+        addBookmarks(1);
+        check(true);
+        succeed(0, page(null, 100, 99));
+        // 80 newer pages have been published since.
+        check(true);
+        serve(1, 260, 1000);
+        assertEquals(1 + SubscriptionUpdateManager.MAX_PAGES_PER_CHECK, requests.size());
+        assertFalse(results.get(1).failed);
+        assertEquals("The newest page can be shown right away", 260L,
+                saved().displaySnapshot(ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION).galleries.get(0).gid);
+        assertEquals(range(211, 260), unread());
+
+        int before = requests.size();
+        check(true);
+        serve(before, 262, 1000);
+        // New arrivals and an overlap with the last round, then straight to where it stopped.
+        assertEquals(259, cursor(before + 2));
+        assertEquals(211, cursor(before + 3));
+        assertEquals(before + SubscriptionUpdateManager.MAX_PAGES_PER_CHECK, requests.size());
+        assertEquals(range(167, 262), unread());
+
+        for (int round = 0; round < 2; round++) {
+            before = requests.size();
+            check(true);
+            serve(before, 262, 1000);
+        }
+        assertEquals("Everything up to the old checkpoint is unread", range(101, 262), unread());
+        before = requests.size();
+        check(true);
+        serve(before, 262, 1000);
+        assertEquals("A caught-up source only reads its overlap again", before + 2, requests.size());
+    }
+
+    @Test public void catchingUpContinuesBeforeTheOrdinaryInterval() {
+        addBookmarks(1);
+        check(false);
+        succeed(0, page(null, 100, 99));
+        assertEquals(60, minutesToNextCheck());
+        Settings.putLong("subscription_updates_last_check_time", System.currentTimeMillis() - 61 * 60_000L);
+        check(false);
+        serve(1, 260, 1000);
+        assertEquals(10, minutesToNextCheck());
+    }
+
+    @Test public void failedPageIsWhereTheNextCheckContinues() {
+        addBookmarks(1);
+        check(true);
+        succeed(0, page(null, 100, 99));
+        check(true);
+        serve(1, 140, 8);
+        assertTrue(manager.isChecking());
+        failOffline(requests.size() - 1);
+        assertFalse(manager.isChecking());
+        assertTrue(results.get(1).failed);
+        assertEquals("Loaded pages count although the round failed", range(125, 140), unread());
+        assertEquals(16, results.get(1).newBookmarkCount);
+        int before = requests.size();
+        check(true);
+        serve(before, 140, 1000);
+        assertEquals(125, cursor(before + 2));
+        assertEquals(range(101, 140), unread());
+    }
+
+    @Test public void processDeathLosesAtMostTheUnsavedPages() {
+        addBookmarks(1);
+        check(true);
+        succeed(0, page(null, 100, 99));
+        check(true);
+        serve(1, 140, 8);
+        assertTrue(manager.isChecking());
+        createManager(); // The process ended without cancelling or finishing the check.
+        int before = requests.size();
+        check(true);
+        serve(before, 140, 1000);
+        assertEquals("Five pages had been saved", 131, cursor(before + 2));
+        assertEquals(range(101, 140), unread());
     }
 
     @Test public void resultNamesEveryFailedSource() {

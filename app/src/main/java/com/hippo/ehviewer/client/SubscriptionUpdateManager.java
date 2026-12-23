@@ -55,6 +55,10 @@ public final class SubscriptionUpdateManager {
     public static final long CHECK_REUSE_WINDOW_MS = 60L * 1000L;
 
     private static final int MAX_CONCURRENT_REQUESTS = GalleryRequestBudget.MAX_BACKGROUND;
+    /** A long absence is caught up in several rounds, so that one check cannot flood the site. */
+    @VisibleForTesting public static final int MAX_PAGES_PER_CHECK = 25;
+    private static final int PAGES_PER_SAVE = 5;
+    private static final long CATCH_UP_DELAY_MS = 10L * 60L * 1000L;
     private static final String KEY_UNREAD_RATING_POLICY = "subscription_unread_rating_policy";
 
     private static final String KEY_LAST_CHECK_TIME =
@@ -464,6 +468,9 @@ public final class SubscriptionUpdateManager {
         boolean complete;
         boolean successful;
         @Nullable Exception failure;
+        // Only used on the history thread.
+        int pagesRead;
+        boolean catchingUp;
         @Nullable EhRequest request;
         final Set<String> visitedUrls = new HashSet<>();
         @Nullable RecentCheckSource firstPage;
@@ -721,6 +728,12 @@ public final class SubscriptionUpdateManager {
         Settings.putLong(KEY_LAST_CHECK_TIME, System.currentTimeMillis());
         Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L);
         if (Settings.getInt(KEY_FAILED_CHECKS, 0) != 0) Settings.putInt(KEY_FAILED_CHECKS, 0);
+    }
+
+    private static void continueCheckSoon() {
+        Settings.putInt(KEY_FAILED_CHECKS, 0);
+        Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, System.currentTimeMillis()
+                + Math.min(CATCH_UP_DELAY_MS, Settings.getAutoSubscriptionUpdateIntervalMillis()));
     }
 
     /** A connection problem says nothing about the subscriptions, so it does not use up an interval. */
@@ -1046,26 +1059,61 @@ public final class SubscriptionUpdateManager {
     private void processPageHistory(int generation, Source source, GalleryListParser.Result result, boolean hasMore) {
         if (generation != mGeneration) return;
         boolean shouldContinue = false;
+        String nextHref = result.nextHref;
         Exception failure = null;
         try {
             source.session.observe(result, hasMore);
             shouldContinue = hasMore && !source.session.complete();
             if (generation != mGeneration) return;
-            if (!shouldContinue) source.session.commit(false);
+            if (!shouldContinue) {
+                source.session.commit(false);
+            } else {
+                long resume = source.session.resume(nextHref);
+                if (resume > 0) nextHref = pageAfter(source.builder, resume);
+                boolean lastPage = ++source.pagesRead >= MAX_PAGES_PER_CHECK;
+                if ((lastPage || source.pagesRead % PAGES_PER_SAVE == 0)
+                        && source.session.saveProgress(nextHref, lastPage) && lastPage) {
+                    shouldContinue = false;
+                    source.catchingUp = true;
+                }
+            }
         } catch (RuntimeException error) {
             failure = error;
             android.util.Log.w("SubscriptionResults", "Unable to process subscription page history", error);
         }
         boolean loadNextPage = shouldContinue && failure == null;
         Exception historyFailure = failure;
-        onMain(() -> onPageHistoryProcessed(generation, source, loadNextPage, historyFailure));
+        String next = nextHref;
+        onMain(() -> onPageHistoryProcessed(generation, source, loadNextPage, next, historyFailure));
+    }
+
+    private static String pageAfter(ListUrlBuilder builder, long gid) {
+        ListUrlBuilder first = builder.clone();
+        first.setPageIndex(0);
+        String url = first.buildWithoutRatingFilter();
+        return url + (url.contains("?") ? "&next=" : "?next=") + gid;
+    }
+
+    /** The next check continues behind the pages which did load. */
+    private void saveProgressInBackground(Source source) {
+        int generation = mGeneration;
+        String nextHref = source.nextHref;
+        EhApplication.getSearchHistoryExecutor().execute(() -> {
+            if (generation != mGeneration) return;
+            try {
+                source.session.saveProgress(nextHref, false);
+            } catch (RuntimeException error) {
+                android.util.Log.w("SubscriptionResults", "Unable to save subscription progress", error);
+            }
+        });
     }
 
     private void onPageHistoryProcessed(int generation, Source source, boolean shouldContinue,
-                                        @Nullable Exception failure) {
+                                        @Nullable String nextHref, @Nullable Exception failure) {
         if (!canContinueCheck(generation)) return;
         finishRequest(source);
         if (shouldContinue) {
+            source.nextHref = nextHref;
             source.pageIndex++;
             mQueue.addLast(source);
         } else if (failure != null) {
@@ -1102,6 +1150,7 @@ public final class SubscriptionUpdateManager {
 
     private void failSource(@NonNull Source source, @NonNull Exception failure) {
         source.failure = failure;
+        if (source.pageIndex > 0 && !source.complete) saveProgressInBackground(source);
         completeSource(source, false);
     }
 
@@ -1142,7 +1191,8 @@ public final class SubscriptionUpdateManager {
         Unread unread = null;
         boolean failed = sourceFailed;
         try {
-            for (Source source : sources) if (source.successful) {
+            // Those of a failed source count as far as its progress was saved; finishCheck drops the others.
+            for (Source source : sources) if (source.session != null) {
                 (source.group == Group.EH ? newEh : newBookmark).addAll(source.session.newGids());
             }
             if (!failed || sources.stream().anyMatch(source -> source.firstPage != null)) {
@@ -1159,15 +1209,16 @@ public final class SubscriptionUpdateManager {
         boolean checkFailed = failed;
         boolean retrySoon = sources.stream().anyMatch(source -> source.failure != null
                 && SubscriptionRetry.isTransient(source.failure));
+        boolean catchingUp = sources.stream().anyMatch(source -> source.catchingUp);
         List<SourceFailure> failures = sources.stream().filter(source -> source.failure != null)
                 .map(SourceFailure::of).toList();
         onMain(() -> finishCheck(generation, unreadGeneration, refreshed, recent, checkFailed, failures, retrySoon,
-                newEh, newBookmark));
+                catchingUp, newEh, newBookmark));
     }
 
     private void finishCheck(int generation, int unreadGeneration, @Nullable Unread unread,
                              @Nullable RecentCheckResult completedRound, boolean failed,
-                             List<SourceFailure> failures, boolean retrySoon,
+                             List<SourceFailure> failures, boolean retrySoon, boolean catchingUp,
                              Set<Long> newEh, Set<Long> newBookmark) {
         if (!canContinueCheck(generation)) return;
         if (completedRound != null && (!failed || !completedRound.displaySnapshots.isEmpty())) {
@@ -1184,6 +1235,7 @@ public final class SubscriptionUpdateManager {
             clearRateLimit();
         }
         if (retrySoon) retryCheckSoon();
+        else if (catchingUp && mRateLimit == null) continueCheckSoon();
         else resetCheckTimer();
         mChecking = false;
         deliverCheckCompletions(completedRound);

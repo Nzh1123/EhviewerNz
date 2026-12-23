@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.client;
 
+import androidx.annotation.Nullable;
+
 import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.ListUrlBuilder;
@@ -14,9 +16,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** One execution source may serve several logical queries, without sharing their checkpoints. */
 public final class SearchUpdateSession {
+    private static final Pattern PAGE_CURSOR = Pattern.compile("[?&]next=(\\d{1,18})(?:&|$)");
     private final String scope;
     private final BookmarkSubscriptionPlanner.Source plan;
     private final Map<String, SearchUpdateStore.Pass> passes = new LinkedHashMap<>();
@@ -193,6 +198,36 @@ public final class SearchUpdateSession {
     public boolean complete() {
         for (SearchUpdateStore.Pass pass : passes.values()) if (!pass.complete()) return false;
         return true;
+    }
+
+    /** The gallery a next-page link starts after, or 0 if the page can only be reached in order. */
+    static long pageCursor(@Nullable String href) {
+        Matcher matcher = href == null ? null : PAGE_CURSOR.matcher(href);
+        return matcher != null && matcher.find() ? Long.parseLong(matcher.group(1)) : 0;
+    }
+
+    /** Skips the pages an unfinished check has recorded. Returns 0 while there is nothing to skip. */
+    long resume(@Nullable String nextHref) {
+        long next = pageCursor(nextHref), resume = 0;
+        for (SearchUpdateStore.Pass pass : passes.values()) {
+            if (pass.complete()) continue;
+            long point = pass.resumePoint();
+            // Queries sharing the request continue together, from the newest page any of them needs.
+            if (point == 0) return 0;
+            resume = Math.max(resume, point);
+        }
+        if (resume == 0 || resume >= next) return 0;
+        for (SearchUpdateStore.Pass pass : passes.values()) pass.resume();
+        return resume;
+    }
+
+    /** Returns false when a later check could not continue from this page. */
+    boolean saveProgress(@Nullable String nextHref, boolean finalPage) {
+        long next = pageCursor(nextHref);
+        if (next == 0) return false;
+        boolean[] resumable = {true};
+        commit(passes, (store, pass) -> resumable[0] &= store.commitProgress(pass, next, finalPage));
+        return resumable[0];
     }
 
     public Set<Long> newGids() {
