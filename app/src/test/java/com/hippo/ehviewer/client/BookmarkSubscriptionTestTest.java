@@ -116,11 +116,11 @@ public class BookmarkSubscriptionTestTest {
                 () -> bookmarks, requests::add, clock::get);
         runner.start();
         ShadowLooper.idleMainLooper();
-        assertEquals(8, requests.size());
+        assertEquals(GalleryRequestBudget.MAX_BACKGROUND, requests.size());
         requests.get(0).getCallback().onFailure(new Exception("failed"));
-        assertEquals(9, requests.size());
+        assertEquals(GalleryRequestBudget.MAX_BACKGROUND + 1, requests.size());
         requests.get(0).getCallback().onCancel();
-        assertEquals(9, requests.size());
+        assertEquals(GalleryRequestBudget.MAX_BACKGROUND + 1, requests.size());
         for (int i = 1; i < 12; i++) requests.get(i).getCallback().onSuccess(null);
         assertFalse(runner.isRunning());
         assertEquals(12, BookmarkSubscriptionTest.getLastResult().requests());

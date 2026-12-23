@@ -181,7 +181,7 @@ public class EhClient {
             boolean acquired = false;
             try {
                 if (usesGalleryBudget()) {
-                    GalleryRequestBudget.SHARED.acquire(mStop::get);
+                    GalleryRequestBudget.SHARED.acquire(mStop::get, mBackground);
                     acquired = true;
                 }
                 Log.i(TAG, "doInBackground: "+mMethod);
@@ -279,7 +279,7 @@ public class EhClient {
                 ExceptionUtils.throwIfFatal(e);
                 return e;
             } finally {
-                if (acquired) GalleryRequestBudget.SHARED.release();
+                if (acquired) GalleryRequestBudget.SHARED.release(mBackground);
             }
         }
 

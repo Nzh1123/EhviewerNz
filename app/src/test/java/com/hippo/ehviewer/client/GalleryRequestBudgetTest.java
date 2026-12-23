@@ -60,6 +60,33 @@ public class GalleryRequestBudgetTest {
         } finally { worker.shutdownNow(); }
     }
 
+    @Test public void backgroundChecksLeaveSlotsForBrowsing() throws Exception {
+        GalleryRequestBudget budget = new GalleryRequestBudget(8, 6);
+        for (int i = 0; i < 6; i++) budget.acquire(() -> false, true);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> seventhCheck = workers.submit(() -> {
+                try { budget.acquire(cancelled::get, true); return false; }
+                catch (CancelledException expected) { return true; }
+            });
+            Future<?> browsing = workers.submit(() -> {
+                try { budget.acquire(() -> false); budget.acquire(() -> false); }
+                catch (CancelledException error) { throw new AssertionError(error); }
+            });
+            browsing.get(1, TimeUnit.SECONDS);
+            assertFalse(seventhCheck.isDone());
+            cancelled.set(true);
+            assertTrue(seventhCheck.get(1, TimeUnit.SECONDS));
+            // Browsing may still use every slot, and a cancelled wait must not leak its background slot.
+            budget.release(); budget.release();
+            for (int i = 0; i < 6; i++) budget.release(true);
+            for (int i = 0; i < 6; i++) budget.acquire(() -> false, true);
+            for (int i = 0; i < 6; i++) budget.release(true);
+            for (int i = 0; i < 8; i++) budget.acquire(() -> false);
+        } finally { workers.shutdownNow(); }
+    }
+
     @Test public void ordinaryAndSubscriptionListRequestsShareTheSameBudget() {
         for (int method : new int[]{EhClient.METHOD_GET_GALLERY_LIST, EhClient.METHOD_GET_GALLERY_LIST_HTML,
                 EhClient.METHOD_PREPARE_GALLERY_LIST, EhClient.METHOD_PREPARE_SUBSCRIPTION_LIST,

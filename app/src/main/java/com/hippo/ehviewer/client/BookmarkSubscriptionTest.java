@@ -27,7 +27,7 @@ import java.util.function.Supplier;
  * Planning and request arguments mirror the first page of a background subscription check. */
 public final class BookmarkSubscriptionTest {
     private static final String KEY_RESULT = "bookmark_subscription_test_result";
-    private static final int MAX_CONCURRENT_REQUESTS = 8;
+    private static final int MAX_CONCURRENT_REQUESTS = GalleryRequestBudget.MAX_BACKGROUND;
 
     public record Result(int bookmarks, int requests, long elapsedMillis, boolean failed) {
         public String bookmarkText() { return bookmarks < 0 ? "-" : Integer.toString(bookmarks); }
