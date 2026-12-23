@@ -238,6 +238,91 @@ public class SubscriptionFailureTest {
         coordinator.cancel();
     }
 
+    @Test public void failedFirstPageJoinsTheListWithTheNextLoad() {
+        addBookmarks(3);
+        var coordinator = coordinator();
+        coordinator.refresh(1, bookmarks, false, null);
+        idle();
+        succeed(0, page("https://e-hentai.org/?next=99", 100, 99));
+        succeed(1, page(null, 98));
+        failOffline(2);
+        assertEquals(List.of("[100, 99] more partial"), events);
+
+        int before = requests.size();
+        coordinator.loadMore(2, 0);
+        idle();
+        // Only the failed page and the next page of the first source are requested.
+        assertEquals(before + 2, requests.size());
+        assertEquals(requests.get(2).getArgs()[0], requests.get(before).getArgs()[0]);
+        succeed(before, page("https://e-hentai.org/?next=90", 101, 90));
+        assertEquals("The first source still has to load its next page", 1, events.size());
+        succeed(before + 1, page(null, 80));
+        assertEquals("[101, 98] more", events.get(1));
+        coordinator.loadMore(3, 0);
+        idle();
+        succeed(before + 2, page(null, 70));
+        assertEquals("[90, 80] more", events.get(2));
+        coordinator.loadMore(4, 0);
+        idle();
+        assertEquals("[70]", events.get(3));
+        coordinator.cancel();
+    }
+
+    @Test public void slowRetryDoesNotHoldBackLoadedSources() {
+        addBookmarks(2);
+        var coordinator = coordinator();
+        coordinator.refresh(1, bookmarks, false, null);
+        idle();
+        succeed(0, page("https://e-hentai.org/?next=100", 100));
+        failOffline(1);
+        assertEquals(List.of("[100] more partial"), events);
+        int before = requests.size();
+        coordinator.loadMore(2, 0);
+        idle();
+        assertEquals(before + 2, requests.size());
+        succeed(before + 1, page("https://e-hentai.org/?next=99", 99));
+        assertEquals("[99] more", events.get(1));
+        succeed(before, page(null, 101)); // Arrives afterwards and waits for the next load.
+        assertEquals(2, events.size());
+        coordinator.loadMore(3, 0);
+        idle();
+        assertEquals("[101] more", events.get(2));
+        coordinator.cancel();
+    }
+
+    @Test public void rejectedFirstPageIsGivenUpAfterTwoMoreAttempts() {
+        addBookmarks(2);
+        var coordinator = coordinator();
+        coordinator.refresh(1, bookmarks, false, null);
+        idle();
+        succeed(0, page(null, 100));
+        fail(1, new EhException("parse error"));
+        assertEquals(List.of("[100] more partial"), events);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            coordinator.loadMore(2 + attempt, 0);
+            idle();
+            assertEquals(3 + attempt, requests.size());
+            fail(2 + attempt, new EhException("parse error"));
+            assertEquals("failed: parse error", events.get(1 + attempt));
+        }
+        coordinator.loadMore(4, 0);
+        idle();
+        assertEquals(4, requests.size());
+        assertEquals("[]", events.get(3));
+        coordinator.cancel();
+    }
+
+    @Test public void refreshWithoutAnyLoadedSourceStillShowsTheError() {
+        addBookmarks(2);
+        var coordinator = coordinator();
+        coordinator.refresh(1, bookmarks, false, null);
+        idle();
+        failOffline(0);
+        failOffline(1);
+        assertEquals(List.of("failed: offline"), events);
+        coordinator.cancel();
+    }
+
     @Test public void limitDuringPagingKeepsEveryNextPageForLater() {
         addBookmarks(2);
         var coordinator = coordinator();

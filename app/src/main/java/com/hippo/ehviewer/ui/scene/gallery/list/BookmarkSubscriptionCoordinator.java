@@ -64,6 +64,8 @@ import java.util.function.Consumer;
 final class BookmarkSubscriptionCoordinator {
 
     private static final int DEFAULT_BATCH_SIZE = 25;
+    /** A query the site rejects would otherwise be repeated with every further page of the list. */
+    private static final int MAX_REJECTED_FIRST_PAGE_RETRIES = 2;
     private static final int MAX_CONCURRENT_REQUESTS = 8;
 
     interface Listener {
@@ -112,6 +114,9 @@ final class BookmarkSubscriptionCoordinator {
         boolean loading;
         boolean ratingBatchEmpty;
         boolean pageFailed;
+        /** No page has loaded yet, so the other sources are shown without waiting for this one. */
+        boolean firstPageMissing;
+        int firstPageRetries;
         @Nullable EhRequest request;
         int retries;
         @Nullable String retryUrl;
@@ -494,7 +499,14 @@ final class BookmarkSubscriptionCoordinator {
             }
             pumpRequests();
         }
+        retryMissingFirstPages();
         continueProducing();
+    }
+
+    /** Their galleries join the list from here on, without reloading the sources already shown. */
+    private void retryMissingFirstPages() {
+        for (Source source : mSources) if (source.firstPageMissing) enqueue(source, false);
+        pumpRequests();
     }
 
     void setBulk(boolean bulk) { mBulk = bulk; }
@@ -630,7 +642,7 @@ final class BookmarkSubscriptionCoordinator {
             String url;
             if (retrying) {
                 url = source.retryUrl;
-            } else if (pending.initial()) {
+            } else if (pending.initial() || source.firstPageMissing) {
                 source.pageIndex = 0;
                 source.builder.setPageIndex(0);
                 url = source.builder.buildWithoutRatingFilter();
@@ -696,8 +708,8 @@ final class BookmarkSubscriptionCoordinator {
             PendingRequest pending = mRequestQueue.removeFirst();
             Source source = pending.source();
             source.queued = false;
-            source.pageFailed = !pending.initial();
-            source.exhausted = pending.initial();
+            source.pageFailed = true;
+            source.firstPageMissing |= pending.initial();
             if (pending.initial()) mInitialRequestsRemaining = Math.max(0, mInitialRequestsRemaining - 1);
         }
     }
@@ -789,6 +801,7 @@ final class BookmarkSubscriptionCoordinator {
         finishRequest(source, initial);
         source.retries = 0;
         source.retryUrl = null;
+        source.firstPageMissing = false;
 
         if (initial) {
             mBatchSize = Math.max(mBatchSize, result.rawResultCount);
@@ -871,7 +884,11 @@ final class BookmarkSubscriptionCoordinator {
             return;
         }
         finishRequest(source, initial);
-        source.pageFailed = !initial && source.retryUrl != null;
+        source.pageFailed = source.retryUrl != null;
+        source.firstPageMissing |= initial;
+        if (source.firstPageMissing && !initial && !(error instanceof RateLimitedException)
+                && !SubscriptionRetry.isTransient(error)
+                && ++source.firstPageRetries >= MAX_REJECTED_FIRST_PAGE_RETRIES) source.pageFailed = false;
         source.exhausted = !source.pageFailed;
         if (mFirstFailure == null) {
             mFirstFailure = error;
@@ -932,7 +949,7 @@ final class BookmarkSubscriptionCoordinator {
             }
 
             if (visibleSource == null) {
-                finishBatch();
+                if (!isLoadingMissingFirstPage()) finishBatch();
                 return;
             }
 
@@ -943,6 +960,13 @@ final class BookmarkSubscriptionCoordinator {
         }
 
         finishBatch();
+    }
+
+    private boolean isLoadingMissingFirstPage() {
+        for (Source source : mSources) {
+            if (source.firstPageMissing && (source.loading || source.queued)) return true;
+        }
+        return false;
     }
 
     @Nullable
@@ -962,7 +986,7 @@ final class BookmarkSubscriptionCoordinator {
     private Source findBlockingUnknownSource(@Nullable Source visibleSource) {
         Source bestUnknown = null;
         for (Source source : mSources) {
-            if (source.hasVisibleItem() || source.exhausted) {
+            if (source.hasVisibleItem() || source.exhausted || source.firstPageMissing) {
                 continue;
             }
             if (bestUnknown == null || compareUpperBounds(source, bestUnknown) > 0) {
@@ -1119,7 +1143,10 @@ final class BookmarkSubscriptionCoordinator {
             }
         }
         boolean hasMore = hasMore();
-        if (mPendingBatch.isEmpty() && mFirstFailure != null && (!mRefresh || !hasMore)) {
+        // Nothing was loaded at all when only failed first pages remain: show the error instead of an empty list.
+        boolean loaded = mSources.stream().anyMatch(source -> !source.firstPageMissing
+                && (source.hasVisibleItem() || !source.exhausted));
+        if (mPendingBatch.isEmpty() && mFirstFailure != null && (!mRefresh || !loaded)) {
             Exception error = mFirstFailure;
             mLoading = false;
             mListener.onBookmarkSubscriptionFailure(mTaskId, error);
