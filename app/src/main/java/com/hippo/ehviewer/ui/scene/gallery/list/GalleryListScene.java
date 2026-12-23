@@ -4195,7 +4195,9 @@ public class GalleryListScene extends BaseScene
             result.customErrorString = getString(R.string.global_subscription_empty);
         }
         if (partialFailure) {
-            showTip(isGlobalSubscriptionMode()
+            var limit = mBookmarkSubscriptionCoordinator == null ? null : mBookmarkSubscriptionCoordinator.getRateLimit();
+            if (limit != null) showTip(limit.getMessage(), LENGTH_LONG);
+            else showTip(isGlobalSubscriptionMode()
                     ? R.string.global_subscription_partial_failure
                     : R.string.bookmark_subscription_partial_failure, LENGTH_SHORT);
         }

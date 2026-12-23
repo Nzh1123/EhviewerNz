@@ -1,0 +1,240 @@
+package com.hippo.ehviewer.ui.scene.gallery.list;
+
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.Application;
+import android.content.Context;
+import android.os.Looper;
+
+import com.hippo.ehviewer.EhApplication;
+import com.hippo.ehviewer.EhDB;
+import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.client.EhClient;
+import com.hippo.ehviewer.client.EhConfig;
+import com.hippo.ehviewer.client.EhRequest;
+import com.hippo.ehviewer.client.EhUtils;
+import com.hippo.ehviewer.client.GalleryRequestBudget;
+import com.hippo.ehviewer.client.SearchUpdateStore;
+import com.hippo.ehviewer.client.SubscriptionSearchContext;
+import com.hippo.ehviewer.client.SubscriptionUpdateManager;
+import com.hippo.ehviewer.client.data.GalleryInfo;
+import com.hippo.ehviewer.client.data.ListUrlBuilder;
+import com.hippo.ehviewer.client.exception.RateLimitedException;
+import com.hippo.ehviewer.client.parser.GalleryListParser;
+import com.hippo.ehviewer.dao.QuickSearch;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+
+/** How checks and lists behave when some of their sources cannot be loaded. */
+@RunWith(RobolectricTestRunner.class)
+@Config(application = Application.class, sdk = 28, shadows = {
+        SubscriptionFailureTest.AppShadow.class, SubscriptionFailureTest.ClientShadow.class,
+        SubscriptionFailureTest.ContextShadow.class, SubscriptionFailureTest.DbShadow.class})
+public class SubscriptionFailureTest {
+    private static final List<EhRequest> requests = new ArrayList<>();
+    private static final List<QuickSearch> bookmarks = new ArrayList<>();
+    private static EhClient client;
+    private final List<String> events = new ArrayList<>();
+    private final List<SubscriptionUpdateManager.CheckResult> results = new ArrayList<>();
+    private SubscriptionUpdateManager manager;
+
+    @Before public void setUp() throws Exception {
+        flushResultWrites();
+        requests.clear();
+        bookmarks.clear();
+        Context context = RuntimeEnvironment.getApplication();
+        context.deleteFile("subscription-results-v1.json");
+        SearchUpdateStore.deleteDatabase(context);
+        var preferences = context.getSharedPreferences("failure-test", Context.MODE_PRIVATE);
+        preferences.edit().clear().commit();
+        ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre", preferences);
+        ReflectionHelpers.setStaticField(Settings.class, "sEhConfig", new EhConfig());
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_EH, false);
+        client = Shadow.newInstanceOf(EhClient.class);
+        createManager();
+    }
+
+    @After public void flushResultWrites() throws Exception {
+        ExecutorService io = ReflectionHelpers.getStaticField(
+                Class.forName("com.hippo.ehviewer.client.SubscriptionResultStore"), "IO");
+        io.submit(() -> { }).get();
+    }
+
+    private void createManager() {
+        manager = new SubscriptionUpdateManager(RuntimeEnvironment.getApplication());
+        manager.setListener(new SubscriptionUpdateManager.Listener() {
+            @Override public void onSubscriptionUpdateStateChanged() { }
+            @Override public void onSubscriptionUpdateCheckFinished(SubscriptionUpdateManager.CheckResult result) {
+                results.add(result);
+            }
+        });
+    }
+
+    private static void addBookmarks(int count) {
+        for (int i = 0; i < count; i++) {
+            QuickSearch bookmark = new QuickSearch();
+            bookmark.id = bookmarks.size() + 1L;
+            bookmark.name = "bookmark " + bookmark.id;
+            bookmark.subscribed = true;
+            bookmark.mode = ListUrlBuilder.MODE_NORMAL;
+            bookmark.category = EhUtils.NONE;
+            bookmark.advanceSearch = bookmark.minRating = bookmark.pageFrom = bookmark.pageTo = -1;
+            bookmark.keyword = "keyword" + bookmark.id;
+            bookmarks.add(bookmark);
+        }
+    }
+
+    private void check(boolean manual) {
+        assertTrue(manager.checkForUpdates(manual));
+        idle();
+    }
+
+    private static void idle() { shadowOf(Looper.getMainLooper()).idle(); }
+
+    private static GalleryListParser.Result page(String next, long... gids) {
+        GalleryListParser.Result result = new GalleryListParser.Result();
+        result.pages = result.nextPage = -1;
+        result.nextHref = next;
+        for (long gid : gids) {
+            GalleryInfo gallery = new GalleryInfo();
+            gallery.gid = gid;
+            gallery.title = "gallery";
+            // Later identifiers are published later, one minute apart.
+            gallery.posted = java.time.LocalDateTime.of(2026, 9, 20, 0, 0).plusMinutes(gid)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm"));
+            result.galleryInfoList.add(gallery);
+            result.rawTailPosted = gallery.posted;
+            result.rawTailGid = gid;
+            result.rawResultCount++;
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked") private static void succeed(int index, GalleryListParser.Result page) {
+        requests.get(index).getCallback().onSuccess(page);
+        idle();
+    }
+
+    private static void fail(int index, Exception error) {
+        requests.get(index).getCallback().onFailure(error);
+        idle();
+    }
+
+    private static RateLimitedException banned() { return new RateLimitedException("banned", 30 * 60_000L); }
+
+    private BookmarkSubscriptionCoordinator coordinator() {
+        return new BookmarkSubscriptionCoordinator(client, new BookmarkSubscriptionCoordinator.Listener() {
+            @Override public void onBookmarkSubscriptionBatch(int task, List<GalleryInfo> data, boolean more,
+                    boolean refresh, boolean empty, boolean partial) {
+                events.add(data.stream().map(g -> g.gid).toList() + (more ? " more" : "") + (partial ? " partial" : ""));
+            }
+            @Override public void onBookmarkSubscriptionFailure(int task, Exception error) {
+                events.add("failed: " + error.getMessage());
+            }
+        });
+    }
+
+    @Test public void limitStopsTheCheckAndHoldsBackAutomaticOnes() {
+        addBookmarks(40);
+        check(false);
+        assertEquals(GalleryRequestBudget.MAX_BACKGROUND, requests.size());
+        long now = System.currentTimeMillis();
+        fail(0, banned());
+        assertTrue("Responses already on their way are still used", manager.isChecking());
+        succeed(1, page(null, 100));
+        for (int i = 2; i < GalleryRequestBudget.MAX_BACKGROUND; i++) fail(i, banned());
+        assertFalse(manager.isChecking());
+        assertEquals("No source may be requested after the limit", GalleryRequestBudget.MAX_BACKGROUND, requests.size());
+        assertEquals("banned", results.get(0).rateLimit.getMessage());
+        assertTrue(results.get(0).failed);
+
+        // A short interval must not send automatic checks into the announced ban.
+        Settings.putString(Settings.KEY_AUTO_SUBSCRIPTION_UPDATE_INTERVAL, "1");
+        assertTrue(manager.getNextAutomaticCheckTime() >= now + 30 * 60_000L);
+        assertFalse(manager.checkForUpdates(false));
+        manager.onSubscriptionOpened(ListUrlBuilder.MODE_SUBSCRIPTION); // Opening is not yet a loaded page.
+        assertFalse(manager.checkForUpdates(false));
+
+        // The user may always try again, and a working site ends the wait.
+        int before = requests.size();
+        while (bookmarks.size() > 1) bookmarks.remove(1);
+        check(true);
+        succeed(before, page(null, 100));
+        assertFalse(manager.isChecking());
+        assertNull(results.get(1).rateLimit);
+        assertTrue(manager.getNextAutomaticCheckTime() <= System.currentTimeMillis() + 60_000L);
+    }
+
+    @Test public void limitStopsTheRemainingSourcesOfAList() {
+        addBookmarks(20);
+        var coordinator = coordinator();
+        coordinator.refresh(1, bookmarks, false, null);
+        idle();
+        assertEquals(GalleryRequestBudget.MAX_CONCURRENT, requests.size());
+        fail(0, banned());
+        succeed(1, page(null, 100));
+        for (int i = 2; i < GalleryRequestBudget.MAX_CONCURRENT; i++) succeed(i, page(null));
+        assertEquals(GalleryRequestBudget.MAX_CONCURRENT, requests.size());
+        assertNotNull(coordinator.getRateLimit());
+        assertEquals(1, events.size());
+        assertTrue(events.get(0), events.get(0).startsWith("[100]") && events.get(0).endsWith("partial"));
+        coordinator.cancel();
+    }
+
+    @Test public void limitDuringPagingKeepsEveryNextPageForLater() {
+        addBookmarks(2);
+        var coordinator = coordinator();
+        coordinator.refresh(1, bookmarks, false, null);
+        idle();
+        succeed(0, page("https://e-hentai.org/?next=100", 100));
+        succeed(1, page("https://e-hentai.org/?next=99", 99));
+        assertEquals(List.of("[100] more"), events);
+        coordinator.loadMore(2, 0);
+        idle();
+        assertEquals(3, requests.size());
+        fail(2, banned());
+        assertEquals("failed: banned", events.get(1));
+        assertEquals(3, requests.size());
+        coordinator.loadMore(3, 0);
+        idle();
+        assertEquals(requests.get(2).getArgs()[0], requests.get(3).getArgs()[0]);
+        assertNull(coordinator.getRateLimit());
+        succeed(3, page(null, 98));
+        assertEquals("[99] more", events.get(2));
+        coordinator.cancel();
+    }
+
+    @Implements(EhApplication.class) public static class AppShadow {
+        @Implementation protected static EhClient getEhClient(Context context) { return client; }
+        @Implementation protected static Executor getSearchHistoryExecutor() { return Runnable::run; }
+    }
+
+    @Implements(EhClient.class) public static class ClientShadow {
+        @Implementation protected void execute(EhRequest request) { requests.add(request); }
+    }
+
+    @Implements(SubscriptionSearchContext.class) public static class ContextShadow {
+        @Implementation protected static String key() { return "account"; }
+    }
+
+    @Implements(EhDB.class) public static class DbShadow {
+        @Implementation protected static List<QuickSearch> getSubscribedQuickSearch() { return bookmarks; }
+        @Implementation protected static long getQuickSearchRevision() { return bookmarks.size(); }
+    }
+}

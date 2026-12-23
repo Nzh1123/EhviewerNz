@@ -113,6 +113,7 @@
     <string name="error_invalid_number">Nombre invalide</string>
     <string name="error_please_login_first">Vous devez d\'abord vous connecter</string>
     <string name="error_empty_html">Page vide</string>
+    <string name="error_rate_limited">Le site limite temporairement les requêtes de votre réseau. Veuillez réessayer plus tard.</string>
     <string name="error_cant_get_image">Impossible d\'obtenir l\'image</string>
     <string name="error_igneous_wrong">Ignous incorrect\nassurez-vous d\'avoir les permissions et reconnectez-vous</string>
     <string name="gallery_gl_fallback_title">Le moteur OpenGL est indisponible</string>
@@ -1065,6 +1066,7 @@
     <string name="subscription_updates_already_checking">Vérification de la mise à jour de l\'abonnement en cours</string>
     <string name="subscription_updates_checking">Vérification des mises à jour d\'abonnement…</string>
     <string name="subscription_updates_failed">Échec de la vérification de la mise à jour de l\'abonnement</string>
+    <string name="subscription_updates_rate_limited">Le site limite temporairement les requêtes : la vérification des abonnements a été arrêtée. Réessayez dans environ %1$d min.</string>
     <string name="subscription_updates_no_sources">Source de mise à jour de l\'abonnement non activée</string>
     <string name="subscription_updates_none">Aucune mise à jour pour l\'abonnement pour le moment</string>
     <string name="tag_search_entrance">Recherche de balises</string>

@@ -41,6 +41,7 @@
     <string name="subscription_updates_checking">正在检查订阅更新…</string>
     <string name="subscription_updates_none">订阅暂无更新</string>
     <string name="subscription_updates_failed">订阅更新检查失败</string>
+    <string name="subscription_updates_rate_limited">网站暂时限制了访问，已停止检查订阅。请在约 %1$d 分钟后再试。</string>
     <string name="subscription_updates_already_checking">订阅更新检查正在进行</string>
     <string name="subscription_updates_no_sources">未启用订阅更新来源</string>
     <string name="subscription_updates_eh_message">EH更新:\t%1$d</string>
@@ -132,6 +133,7 @@
     <string name="error_invalid_number">非法数字</string>
     <string name="error_please_login_first">请先登陆</string>
     <string name="error_empty_html">页面内容为空</string>
+    <string name="error_rate_limited">网站暂时限制了当前网络的访问，请稍后再试。</string>
     <string name="error_cant_get_image">无法获取图片</string>
     <string name="error_igneous_wrong">错误的igneous\n检查账号里站权限后重新登录</string>
     <string name="gallery_gl_fallback_title">OpenGL 渲染器不可用</string>

@@ -108,6 +108,7 @@
     <string name="error_invalid_number">無效的數字</string>
     <string name="error_please_login_first">請先登陸</string>
     <string name="error_empty_html">頁面內容為空</string>
+    <string name="error_rate_limited">網站暫時限制了目前網路的存取，請稍後再試。</string>
     <string name="error_cant_get_image">無法獲取圖片</string>
     <string name="error_igneous_wrong">錯誤的igneous\n檢查帳號權限後重新登入</string>
     <string name="gallery_gl_fallback_title">OpenGL 渲染器無法使用</string>
@@ -1205,6 +1206,7 @@
     <string name="subscription_updates_already_checking">訂閱更新檢查正在進行</string>
     <string name="subscription_updates_checking">正在檢查訂閱更新…</string>
     <string name="subscription_updates_failed">訂閱更新檢查失敗</string>
+    <string name="subscription_updates_rate_limited">網站暫時限制了存取，已停止檢查訂閱。請在約 %1$d 分鐘後再試。</string>
     <string name="subscription_updates_no_sources">未啟用訂閱更新來源</string>
     <string name="subscription_updates_none">訂閱暫無更新</string>
     <string name="tag_search_entrance">標籤檢索</string>

@@ -154,6 +154,7 @@
     <string name="error_invalid_number">Invalid number</string>
     <string name="error_please_login_first">Please login first</string>
     <string name="error_empty_html">Empty page</string>
+    <string name="error_rate_limited">The site is temporarily limiting requests from your network. Please try again later.</string>
     <string name="error_cant_get_image">Can\'t get image</string>
     <string name="error_igneous_wrong">Wrong igneous\nmake sure you have permission and re-login</string>
     <string name="gallery_gl_fallback_title">OpenGL renderer unavailable</string>
@@ -995,6 +996,7 @@
     <string name="subscription_updates_checking">Checking subscription updates…</string>
     <string name="subscription_updates_none">No subscription updates</string>
     <string name="subscription_updates_failed">Subscription update check failed</string>
+    <string name="subscription_updates_rate_limited">The site is temporarily limiting requests, so the subscription check was stopped. Try again in about %1$d min.</string>
     <string name="subscription_updates_already_checking">A subscription update check is already running</string>
     <string name="subscription_updates_no_sources">No subscription update source is enabled</string>
     <string name="search_corresponding_bookmarks">Search corresponding bookmarks</string>

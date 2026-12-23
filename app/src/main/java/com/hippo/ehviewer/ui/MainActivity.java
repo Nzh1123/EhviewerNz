@@ -1521,6 +1521,11 @@ public final class MainActivity extends StageActivity
 
     private void showSubscriptionUpdateResult(
             @NonNull SubscriptionUpdateManager.CheckResult result) {
+        if (result.rateLimit != null) {
+            long minutes = Math.max(1L, (result.rateLimit.retryAfterMillis + 59_999L) / 60_000L);
+            showTip(getString(R.string.subscription_updates_rate_limited, minutes), BaseScene.LENGTH_LONG);
+            return;
+        }
         CharSequence message = formatSubscriptionUpdateCounts(result.snapshot);
         if (!result.manual) {
             if (result.hasNewGalleries() && !TextUtils.isEmpty(message)) {

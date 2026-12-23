@@ -111,6 +111,7 @@
     <string name="error_invalid_number">無効な数字です</string>
     <string name="error_please_login_first">ログインをしてください</string>
     <string name="error_empty_html">空のページ</string>
+    <string name="error_rate_limited">サイトがこのネットワークからのアクセスを一時的に制限しています。しばらくしてからもう一度お試しください。</string>
     <string name="error_cant_get_image">画像を取得できませんでした</string>
     <string name="error_igneous_wrong">igneousが間違っています\n権限を確認して再ログインしてください</string>
     <string name="gallery_gl_fallback_title">OpenGLレンダラーを利用できません</string>
@@ -1083,6 +1084,7 @@
     <string name="subscription_updates_already_checking">サブスクリプションの更新チェックが進行中です</string>
     <string name="subscription_updates_checking">サブスクリプションの更新を確認しています…</string>
     <string name="subscription_updates_failed">サブスクリプションの更新チェックに失敗しました</string>
+    <string name="subscription_updates_rate_limited">サイトが一時的にアクセスを制限しているため、サブスクリプションの確認を中止しました。約 %1$d 分後にもう一度お試しください。</string>
     <string name="subscription_updates_no_sources">サブスクリプション更新ソースが有効になっていません</string>
     <string name="subscription_updates_none">サブスクリプションの更新はまだありません</string>
     <string name="tag_search_entrance">タグ検索</string>

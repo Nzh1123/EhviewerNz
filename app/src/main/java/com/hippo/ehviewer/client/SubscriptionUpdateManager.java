@@ -28,6 +28,7 @@ import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.ListUrlBuilder;
+import com.hippo.ehviewer.client.exception.RateLimitedException;
 import com.hippo.ehviewer.client.parser.GalleryListParser;
 import com.hippo.ehviewer.dao.QuickSearch;
 
@@ -60,6 +61,8 @@ public final class SubscriptionUpdateManager {
             "subscription_updates_last_check_time";
     private static final String KEY_CANCEL_RETRY_NOT_BEFORE_TIME =
             "subscription_updates_cancel_retry_not_before_time";
+    private static final String KEY_RATE_LIMITED_UNTIL =
+            "subscription_updates_rate_limited_until";
     private static final String KEY_UNREAD_EH_GIDS =
             "subscription_updates_unread_eh_gids";
     private static final String KEY_UNREAD_BOOKMARK_GIDS =
@@ -103,14 +106,17 @@ public final class SubscriptionUpdateManager {
         public final int newEhCount;
         public final int newBookmarkCount;
         public final Snapshot snapshot;
+        /** Set when the site stopped this check by refusing further page loads. */
+        @Nullable public final RateLimitedException rateLimit;
 
         CheckResult(boolean manual, boolean failed, int newEhCount,
-                    int newBookmarkCount, Snapshot snapshot) {
+                    int newBookmarkCount, Snapshot snapshot, @Nullable RateLimitedException rateLimit) {
             this.manual = manual;
             this.failed = failed;
             this.newEhCount = newEhCount;
             this.newBookmarkCount = newBookmarkCount;
             this.snapshot = snapshot;
+            this.rateLimit = rateLimit;
         }
 
         public boolean hasNewGalleries() {
@@ -486,6 +492,7 @@ public final class SubscriptionUpdateManager {
     private boolean mEhEnabled;
     private boolean mBookmarkEnabled;
     private boolean mBookmarkPreparationFailed;
+    @Nullable private RateLimitedException mRateLimit;
     private final List<CheckCompletion> mCheckCompletions = new ArrayList<>();
 
     public SubscriptionUpdateManager(@NonNull Context context) {
@@ -554,7 +561,7 @@ public final class SubscriptionUpdateManager {
         // A subscription may have been opened while this activity was stopped.
         listener.onSubscriptionUpdateCheckFinished(new CheckResult(result.manual, result.failed,
                 Math.min(result.newEhCount, snapshot.ehCount),
-                Math.min(result.newBookmarkCount, snapshot.bookmarkCount), snapshot));
+                Math.min(result.newBookmarkCount, snapshot.bookmarkCount), snapshot, result.rateLimit));
     }
 
     public boolean isChecking() {
@@ -584,8 +591,8 @@ public final class SubscriptionUpdateManager {
     }
 
     public long getNextAutomaticCheckTime() {
-        return calculateNextAutomaticCheckTime(getLastCheckTime(),
-                Settings.getLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L));
+        return Math.max(calculateNextAutomaticCheckTime(getLastCheckTime(),
+                Settings.getLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L)), Settings.getLong(KEY_RATE_LIMITED_UNTIL, 0L));
     }
 
     /**
@@ -628,6 +635,7 @@ public final class SubscriptionUpdateManager {
         if (sources.isEmpty() || !contextKey.equals(SubscriptionSearchContext.key())
                 || !displayKey.equals(SubscriptionSearchContext.cacheKey())) return;
         mResultStore.record(contextKey, displayKey, sources);
+        clearRateLimit();
         // Only a newly fetched list advances the timer; opening or preparing cached data does not.
         resetCheckTimer();
     }
@@ -637,6 +645,7 @@ public final class SubscriptionUpdateManager {
             List<RecentCheckSource> sources) {
         if (snapshots.isEmpty() || !snapshots.get(0).contextKey.equals(SubscriptionSearchContext.key())) return;
         mResultStore.recordSnapshots(snapshots.get(0).contextKey, SubscriptionSearchContext.cacheKey(), sources, snapshots);
+        clearRateLimit();
         resetCheckTimer();
     }
 
@@ -681,6 +690,11 @@ public final class SubscriptionUpdateManager {
     public void resetCheckTimer() {
         Settings.putLong(KEY_LAST_CHECK_TIME, System.currentTimeMillis());
         Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L);
+    }
+
+    /** Pages load again, so automatic checks need not wait for the announced end of a limit. */
+    private static void clearRateLimit() {
+        if (Settings.getLong(KEY_RATE_LIMITED_UNTIL, 0L) != 0L) Settings.putLong(KEY_RATE_LIMITED_UNTIL, 0L);
     }
 
     @VisibleForTesting
@@ -734,7 +748,8 @@ public final class SubscriptionUpdateManager {
             return false;
         }
         if (!manual && System.currentTimeMillis()
-                < Settings.getLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L)) {
+                < Math.max(Settings.getLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L),
+                Settings.getLong(KEY_RATE_LIMITED_UNTIL, 0L))) {
             return false;
         }
 
@@ -753,6 +768,7 @@ public final class SubscriptionUpdateManager {
         mActiveRequests = 0;
         mCompletedSources = 0;
         mBookmarkPreparationFailed = false;
+        mRateLimit = null;
         mQueue.clear();
         mSources.clear();
         Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L);
@@ -901,6 +917,11 @@ public final class SubscriptionUpdateManager {
     }
 
     private void pumpRequests(int generation) {
+        if (mRateLimit != null && mChecking && generation == mGeneration) {
+            // Requests already sent may still finish; nothing else may reach the site this round.
+            for (Source source : mQueue) completeSource(source, false);
+            mQueue.clear();
+        }
         while (mChecking && generation == mGeneration
                 && mActiveRequests < MAX_CONCURRENT_REQUESTS && !mQueue.isEmpty()) {
             Source source = mQueue.removeFirst();
@@ -1015,6 +1036,7 @@ public final class SubscriptionUpdateManager {
     private void onPageFailure(int generation, @NonNull Source source, Exception error) {
         if (!canContinueCheck(generation) || source.complete) return;
         finishRequest(source);
+        if (error instanceof RateLimitedException limit) mRateLimit = limit;
         long delay = SubscriptionRetry.delayMillis(error, source.retries);
         if (delay >= 0) {
             source.retries++;
@@ -1096,13 +1118,19 @@ public final class SubscriptionUpdateManager {
         if (unread != null && unreadGeneration > mAppliedUnreadGeneration) {
             applyUnread(unreadGeneration, mSearchContext, unread);
         }
+        if (mRateLimit != null) {
+            Settings.putLong(KEY_RATE_LIMITED_UNTIL, System.currentTimeMillis() + mRateLimit.retryAfterMillis);
+        } else if (!failed) {
+            clearRateLimit();
+        }
         resetCheckTimer();
         mChecking = false;
         deliverCheckCompletions(completedRound);
         Unread currentUnread = cachedUnread();
         newEh.retainAll(currentUnread.eh);
         newBookmark.retainAll(currentUnread.bookmarks);
-        CheckResult result = new CheckResult(mManual, failed, newEh.size(), newBookmark.size(), getCachedSnapshot());
+        CheckResult result = new CheckResult(mManual, failed, newEh.size(), newBookmark.size(),
+                getCachedSnapshot(), mRateLimit);
         mPendingCheckResult = result;
         mPendingCheckContext = mSearchContext;
         notifyStateChanged();

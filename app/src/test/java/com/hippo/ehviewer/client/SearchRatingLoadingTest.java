@@ -410,6 +410,19 @@ public class SearchRatingLoadingTest {
         assertTrue(result.galleryInfoList.isEmpty());
     }
 
+    @Test public void banNoticeIsNeverAnEmptySubscription() {
+        html = "Your IP address has been temporarily banned for excessive pageloads. The ban expires in 5 minutes";
+        for (boolean subscription : new boolean[]{true, false}) {
+            var limit = assertThrows(com.hippo.ehviewer.client.exception.RateLimitedException.class,
+                    () -> EhEngine.getGalleryListHtml(null, client(false), FIRST,
+                            subscription ? ListUrlBuilder.MODE_NORMAL : ListUrlBuilder.MODE_SUBSCRIPTION, subscription));
+            assertEquals(300_000L, limit.retryAfterMillis);
+            assertEquals(html, limit.getMessage());
+            assertEquals(-1, SubscriptionRetry.delayMillis(limit, 0));
+            listRequests.set(0);
+        }
+    }
+
     @Test public void onlySubscriptionPagesUseTheShortCallBudget() throws Throwable {
         java.util.List<Long> budgets = new java.util.ArrayList<>();
         OkHttpClient.Builder builder = client(false).newBuilder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS);

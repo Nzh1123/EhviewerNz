@@ -47,6 +47,7 @@ import com.hippo.ehviewer.client.exception.CancelledException;
 import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.client.exception.NoHAtHClientException;
 import com.hippo.ehviewer.client.exception.ParseException;
+import com.hippo.ehviewer.client.exception.RateLimitedException;
 import com.hippo.ehviewer.client.parser.ArchiveParser;
 import com.hippo.ehviewer.client.parser.EhEventParse;
 import com.hippo.ehviewer.client.parser.EhHomeParser;
@@ -142,6 +143,10 @@ public class EhEngine {
         if (body != null && body.contains(KOKOMADE_URL)) {
             throw new EhException("今回はここまで\n\n" + GetText.getString(R.string.kokomade_tip));
         }
+
+        RateLimitedException limited = RateLimitedException.of(code, headers == null ? null : headers.get("Retry-After"),
+                body, () -> GetText.getString(R.string.error_rate_limited));
+        if (limited != null) throw limited;
 
         if (e instanceof ParseException) {
             if (body != null && !body.contains("<")) {
@@ -479,7 +484,8 @@ public class EhEngine {
             if (subscriptionSearch && !response.isSuccessful()) {
                 throw new IOException("Subscription search returned HTTP " + code);
             }
-            result = subscriptionSearch
+            // An error page must not be recorded as a subscription that has become empty.
+            result = subscriptionSearch || mode == ListUrlBuilder.MODE_SUBSCRIPTION
                     ? GalleryListParser.parseMergedUploaderSearch(body, mode)
                     : GalleryListParser.parse(body, mode);
         } catch (Throwable e) {

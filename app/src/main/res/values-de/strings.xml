@@ -106,6 +106,7 @@
     <string name="error_save_image_existed">Bild existiert bereits</string>
     <string name="error_invalid_number">Nummer ungültig</string>
     <string name="error_empty_html">Leere Seite</string>
+    <string name="error_rate_limited">Die Website begrenzt vorübergehend Anfragen aus deinem Netzwerk. Bitte versuche es später erneut.</string>
     <string name="error_cant_get_image">Bild konnte nicht abgerufen werden</string>
     <string name="error_igneous_wrong">Falsches igneous\nStellen Sie sicher, dass Sie die Berechtigung haben und melden Sie sich erneut an</string>
     <string name="gallery_gl_fallback_title">OpenGL-Renderer nicht verfügbar</string>
@@ -1070,6 +1071,7 @@
     <string name="subscription_updates_already_checking">Überprüfung der Abonnementaktualisierung läuft</string>
     <string name="subscription_updates_checking">Suche nach Abonnementaktualisierungen…</string>
     <string name="subscription_updates_failed">Die Prüfung der Abonnementaktualisierung ist fehlgeschlagen</string>
+    <string name="subscription_updates_rate_limited">Die Website begrenzt vorübergehend Anfragen, daher wurde die Abonnementprüfung beendet. In etwa %1$d Min. erneut versuchen.</string>
     <string name="subscription_updates_no_sources">Abonnementaktualisierungsquelle nicht aktiviert</string>
     <string name="subscription_updates_none">Noch keine Updates für das Abonnement</string>
     <string name="tag_search_entrance">Tag-Suche</string>

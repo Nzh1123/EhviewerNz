@@ -38,6 +38,7 @@ import com.hippo.ehviewer.client.SubscriptionRetry;
 import com.hippo.ehviewer.client.SearchRating;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.ListUrlBuilder;
+import com.hippo.ehviewer.client.exception.RateLimitedException;
 import com.hippo.ehviewer.client.parser.GalleryListParser;
 import com.hippo.ehviewer.dao.QuickSearch;
 
@@ -187,6 +188,10 @@ final class BookmarkSubscriptionCoordinator {
 
     long getReusedResultCompletedTimeMillis() { return mReusedResultCompletedTimeMillis; }
     @Nullable private Exception mFirstFailure;
+    @Nullable private RateLimitedException mRateLimit;
+
+    /** The limit that stopped the last load, if any; the sources behind it were not requested. */
+    @Nullable RateLimitedException getRateLimit() { return mRateLimit; }
     private String mSubscriptionFingerprint = "";
     private String mCacheContext = "";
     private String mDisplayCacheContext = "";
@@ -469,6 +474,7 @@ final class BookmarkSubscriptionCoordinator {
         mRefresh = false;
         mLoading = true;
         mFirstFailure = null;
+        mRateLimit = null;
         for (Source source : mSources) {
             source.ratingBatchEmpty = false;
             if (source.pageFailed) {
@@ -520,6 +526,7 @@ final class BookmarkSubscriptionCoordinator {
         mHasCachedInitialSource = false;
         mMissingInitialSources = false;
         mCompletedCheckOnly = false;
+        mRateLimit = null;
         mRestoredSnapshot = null;
         mNewInitialSources.clear();
         mReusedResultCompletedTimeMillis = -1L;
@@ -611,6 +618,7 @@ final class BookmarkSubscriptionCoordinator {
             mListener.onBookmarkSubscriptionContextChanged(taskId);
             return;
         }
+        if (mRateLimit != null) failQueuedRequests();
         while ((!mBulk || mLoading) && mActiveRequests < MAX_CONCURRENT_REQUESTS && !mRequestQueue.isEmpty()) {
             PendingRequest pending = mRequestQueue.removeFirst();
             Source source = pending.source();
@@ -679,6 +687,18 @@ final class BookmarkSubscriptionCoordinator {
             source.startHistory(mCacheContext, mActiveBookmarks);
             source.request = request;
             mClient.execute(request);
+        }
+    }
+
+    /** Every further request would be refused as well. Later pages stay available for the next load. */
+    private void failQueuedRequests() {
+        while (!mRequestQueue.isEmpty()) {
+            PendingRequest pending = mRequestQueue.removeFirst();
+            Source source = pending.source();
+            source.queued = false;
+            source.pageFailed = !pending.initial();
+            source.exhausted = pending.initial();
+            if (pending.initial()) mInitialRequestsRemaining = Math.max(0, mInitialRequestsRemaining - 1);
         }
     }
 
@@ -835,6 +855,7 @@ final class BookmarkSubscriptionCoordinator {
             return;
         }
         Source source = mSources.get(sourceId);
+        if (error instanceof RateLimitedException limit) mRateLimit = limit;
         long delay = SubscriptionRetry.delayMillis(error, source.retries);
         if (delay >= 0) {
             finishRequest(source, false);
@@ -844,7 +865,7 @@ final class BookmarkSubscriptionCoordinator {
                 if (generation != mGeneration) return;
                 source.queued = false;
                 enqueue(source, initial);
-                pumpRequests();
+                afterRequestFinished();
             }, delay);
             pumpRequests();
             return;
@@ -905,6 +926,7 @@ final class BookmarkSubscriptionCoordinator {
                 if (!blockingSource.loading && !blockingSource.queued) {
                     enqueue(blockingSource, false);
                     pumpRequests();
+                    if (mRateLimit != null && blockingSource.pageFailed) continue;
                 }
                 return;
             }

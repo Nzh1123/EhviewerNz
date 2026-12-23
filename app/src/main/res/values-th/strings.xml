@@ -123,6 +123,7 @@
     <string name="error_invalid_number">จำนวนไม่ถูกต้อง</string>
     <string name="error_please_login_first">โปรดลงชื่อเข้าใช้ก่อน</string>
     <string name="error_empty_html">หน้าเว็บว่างเปล่า</string>
+    <string name="error_rate_limited">เว็บไซต์จำกัดคำขอจากเครือข่ายของคุณชั่วคราว โปรดลองอีกครั้งในภายหลัง</string>
     <string name="error_cant_get_image">ไม่สามารถรับรูปภาพได้</string>
     <string name="error_igneous_wrong">igneous ผิดพลาด\nตรวจสอบสิทธิ์และเข้าสู่ระบบอีกครั้ง</string>
     <string name="gallery_gl_fallback_title">ไม่สามารถใช้ตัวเรนเดอร์ OpenGL ได้</string>
@@ -1141,6 +1142,7 @@
     <string name="subscription_updates_already_checking">อยู่ระหว่างการตรวจสอบการอัปเดตการสมัครสมาชิก</string>
     <string name="subscription_updates_checking">กำลังตรวจสอบการอัปเดตการสมัครรับข้อมูล...</string>
     <string name="subscription_updates_failed">การตรวจสอบการอัปเดตการสมัครสมาชิกล้มเหลว</string>
+    <string name="subscription_updates_rate_limited">เว็บไซต์จำกัดคำขอชั่วคราว จึงหยุดตรวจสอบการสมัครรับข้อมูลแล้ว ลองอีกครั้งในอีกประมาณ %1$d นาที</string>
     <string name="subscription_updates_no_sources">ไม่ได้เปิดใช้งานแหล่งอัปเดตการสมัครรับข้อมูล</string>
     <string name="subscription_updates_none">ยังไม่มีการอัพเดตสำหรับการสมัครสมาชิก</string>
     <string name="tag_search_entrance">ค้นหาแท็ก</string>
