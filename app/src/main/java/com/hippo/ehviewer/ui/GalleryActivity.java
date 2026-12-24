@@ -224,6 +224,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private static final float ORIENTATION_SWIPE_DIRECTION_RATIO = 1.25f;
     private static final long ORIENTATION_SWIPE_UNDO_WINDOW_MS = 3_000L;
     private static final double ANIMATED_WEBP_RELATIVE_SEEK_GAIN = 2.0;
+    private static final int ANIMATED_WEBP_MIN_REMAINING_ON_ARRIVAL_MS = 750;
+    private static final int ANIMATED_WEBP_SHORT_DURATION_MS = 1000;
     private static final int WRITE_REQUEST_CODE = 43;
     private static final int IMAGE_FOLDER_REQUEST_CODE = 44;
     public static final String KEY_LOCAL_SELECTED_IMAGE_URI = "selected_image_uri";
@@ -323,6 +325,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private ImageButton mAnimatedWebpStallWarning;
     @Nullable
     private volatile ImageTexture mAnimatedWebpTexture;
+    // Main thread only: the reader arrived near the end, so play one more cycle before advancing.
+    private boolean mAnimatedWebpSkipNextAdvance;
     // These are the gallery's user choices; individual textures only own position.
     private boolean mAnimatedWebpGalleryPlaying = true;
     private float mAnimatedWebpGallerySpeed = 1.0f;
@@ -3734,6 +3738,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (!mAnimatedWebpSeeking) {
             mAnimatedWebpSeeking = true;
             mAnimatedWebpSeekAwaitingFrame = false;
+            // The user now chooses the position, so its next completion counts normally.
+            mAnimatedWebpSkipNextAdvance = false;
             texture.setPlaybackPlaying(false);
         }
     }
@@ -3950,6 +3956,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mAnimatedWebpSeeking = false;
             mAnimatedWebpSeekAwaitingFrame = false;
             updateAllAnimatedPagePlayback();
+            // Pages keep their position while they stay loaded, so one can be nearly over on arrival.
+            mAnimatedWebpSkipNextAdvance = candidate != null
+                    && Settings.getAnimatedWebpAutoAdvance()
+                    && shouldSkipNextAdvance(candidate.getPlaybackPosition(),
+                            candidate.getPlaybackDuration());
             if (candidate != null) candidate.setPlaybackListener(this);
             if (candidate == null || candidate != mAnimatedWebpStallWarningTexture) {
                 hideAnimatedWebpStallWarning();
@@ -4104,6 +4115,12 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
     }
 
+    /** Whether an animation is too close to its end on arrival. Short ones are exempt: they always are. */
+    static boolean shouldSkipNextAdvance(int positionMs, int durationMs) {
+        return durationMs > ANIMATED_WEBP_SHORT_DURATION_MS
+                && durationMs - positionMs < ANIMATED_WEBP_MIN_REMAINING_ON_ARRIVAL_MS;
+    }
+
     @Override
     public void onPlaybackCycleCompleted(ImageTexture texture, long playbackGeneration) {
         boolean lifecycleResumed = mAnimatedWebpLifecycleResumed;
@@ -4113,6 +4130,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         // The decoder callback can outlive a swipe before the main thread handles it.
         boolean swipeInProgress = mGalleryView != null && mGalleryView.isPageSwipeInProgress();
         mAnimatedWebpHandler.post(() -> {
+            if (texture == mAnimatedWebpTexture && mAnimatedWebpSkipNextAdvance) {
+                mAnimatedWebpSkipNextAdvance = false;
+                return;
+            }
             if (!lifecycleResumed || !mAnimatedWebpLifecycleResumed ||
                     lifecycleGeneration != mAnimatedWebpLifecycleGeneration ||
                     texture != mAnimatedWebpTexture || seeking || mAnimatedWebpSeeking ||

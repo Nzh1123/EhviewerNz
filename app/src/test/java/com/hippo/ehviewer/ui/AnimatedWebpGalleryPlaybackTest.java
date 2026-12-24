@@ -379,6 +379,68 @@ public class AnimatedWebpGalleryPlaybackTest {
         return view;
     }
 
+    @Test
+    public void onlyLongAnimationsNearTheirEndSkipTheNextAdvance() {
+        assertTrue(GalleryActivity.shouldSkipNextAdvance(1251, 2000));
+        assertFalse(GalleryActivity.shouldSkipNextAdvance(1250, 2000));
+        assertFalse(GalleryActivity.shouldSkipNextAdvance(0, 2000));
+        assertTrue(GalleryActivity.shouldSkipNextAdvance(900, 1001));
+        assertFalse(GalleryActivity.shouldSkipNextAdvance(900, 1000));
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void arrivingNearTheEndPlaysOneMoreCycleBeforeAdvancing() {
+        ImageTexture texture = arriveAt(1500, 2000);
+        List<?> methods = ReflectionHelpers.getField(
+                ReflectionHelpers.getField(activity, "mGalleryView"), "mMethodList");
+        methods.clear();
+        completeCycle(texture);
+        assertTrue(methods.isEmpty());
+        completeCycle(texture);
+        assertEquals(1, methods.size());
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void arrivingWithEnoughTimeLeftAdvancesOnTheFirstCompletion() {
+        ImageTexture texture = arriveAt(500, 2000);
+        List<?> methods = ReflectionHelpers.getField(
+                ReflectionHelpers.getField(activity, "mGalleryView"), "mMethodList");
+        methods.clear();
+        completeCycle(texture);
+        assertEquals(1, methods.size());
+    }
+
+    @Test @LooperMode(LooperMode.Mode.PAUSED)
+    public void seekingAfterArrivalRestoresTheNormalAdvance() {
+        arriveAt(1500, 2000);
+        assertTrue(ReflectionHelpers.getField(activity, "mAnimatedWebpSkipNextAdvance"));
+        Settings.putAnimatedWebpAllowSeek(true);
+        ReflectionHelpers.callInstanceMethod(activity, "beginAnimatedWebpSeek");
+        assertFalse(ReflectionHelpers.getField(activity, "mAnimatedWebpSkipNextAdvance"));
+    }
+
+    private ImageTexture arriveAt(int position, int duration) {
+        Settings.putExperimentalAnimatedWebpEnabled(true);
+        GalleryView view = autoAdvanceGallery(null);
+        ReflectionHelpers.callInstanceMethod(view, "attachLayoutManager");
+        ImageTexture texture = texture();
+        ReflectionHelpers.setField(texture, "mPlaybackDuration", duration);
+        ReflectionHelpers.setField(texture, "mPlaybackFramePosition", position);
+        GalleryPageView page = new GalleryPageView(null, 0, 0, 0, 0, 0);
+        ReflectionHelpers.setField(page, "mIndex", 0);
+        page.setImage(texture);
+        ReflectionHelpers.setField(ReflectionHelpers.getField(view, "mLayoutManager"),
+                "mCurrent", page);
+        ReflectionHelpers.setField(activity, "mLayoutMode", GalleryView.LAYOUT_LEFT_TO_RIGHT);
+        ReflectionHelpers.callInstanceMethod(activity, "updateAnimatedWebpUi");
+        return texture;
+    }
+
+    private void completeCycle(ImageTexture texture) {
+        activity.onPlaybackCycleCompleted(texture, texture.getPlaybackGeneration());
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
     @Test @LooperMode(LooperMode.Mode.PAUSED)
     public void queuedCycleDoesNotAdvanceAfterPauseEvenIfPlaybackResumes() {
         ImageTexture texture = texture();
